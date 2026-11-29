@@ -1,94 +1,25 @@
-// Rubik's Cube solver entry: Herbert Kociemba's two-phase algorithm, hunting for
-// short solutions (see twophase.mjs). One run answers every cube in the input
-// directory and writes one solution.txt per cube.
-//
-// Budgeting is by NODE COUNT, never by the clock: the same input always yields
-// the same bytes (the grader runs the entry twice and demands byte-identical
-// outputs). Two passes share one total budget:
-//   Pass 1 (fast sweep): 3,000,000 nodes per cube, guaranteeing a fallback
-//     solution on every cube (the house baseline needs at most ~1.2M nodes
-//     for its first solution on the hardest practice cube).
-//   Pass 2 (focused deepening): the remaining pool goes to the cubes still
-//     above 14 moves, weighted by (bestLen - 14)^2, resuming each cube from
-//     the phase-1 depth where Pass 1 left off. A cube at 14 moves or fewer
-//     already scores the maximum, so it gets nothing more.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { Cube, moveName } from './cube.mjs';
-import { initTables, solveCube } from './twophase.mjs';
-
-// Total search nodes for the whole 10-cube set. 200M: practice 732,209
-// (identical to 300M/420M) and fresh-set scores within 5-16k of 420M,
-// while wall drops to ~16 s at the slowest local CPU reading (~3.7x
-// margin under the 60 s wall). Anchor + server-CPU probe for the 19:05
-// submit; a v3 with a stronger search follows after the server numbers land.
-const TOTAL_NODES = 200000000;
-const PASS1_PER_CUBE = 3000000;
-
-const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
-const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
+import{mkdirSync,readdirSync,readFileSync,writeFileSync}from'node:fs';
+import{join}from'node:path';
+import{brotliDecompressSync}from'node:zlib';
+const A='!#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxy';
+const B='+g)S_(W(8i]<0X1DVN.kWqyPhL;njHC05B:pdEiblB99712)R4fkvK(mRF]$l0pynN8&gKuQlV4m<sR5DIE=^vxBr;q$xa(w8mx6uht(L&#RUcNtU;>R*r$Gkrb.su)tiwp-opyJ$0DefT(NNT,MOLB:A1C+aI.]!&+Vt7[AMpFS7YiSh()+1PUGegFiTW<1DQ9g;8dvZc>_2dl$btv7^;:f:)k&4*dxs$OO?KGp2Mw7YmFKMs6ZM=3_jLiC(%Q1nMN17-;jkqWqY2MWdYCXe43Onb%36.Zk,_;+W7j-)c)@QG?EPWxhBiG^uoTZ[^+osk(Q6TB.]Rsi]?t)tvW;.ZZd4&,H#LECmwseoIpk:$U=UqjYu%P%jJun:Xk)k/<5u(=l!Q8Q]Dif0:=Ckq$XU3LB+[13MykVZBpOq#4V;LtLeFrZac[NA1j;8TnfO1>KW*QLmRhfHy_QqbllVYaa<ylp#q4_E*dqMN]ms2ZQ(-fOO]s$jS+q.Mp2M/,0hubxS6BEw:&kI3#c6ld_y_U+)/0E7A_I+q7Z6V50HZ3bRs7uO9,4a+hI,^i?ALOYbEpqU@.qd(J:Z[h/iqTC:85=%],GOc-TYD.3K(r4^ja!6,wo!L%<HfS0iL.K1pR]9O&@MO?h:HAH:U%.[Tc@@_$$1:P&D<89DKFiE9Xq1]M!L*m%xZ7pGnoI.aP8a!;[VvJHma<l45VN(V_6/eYsF-J(>uwL^AGY?4.qH.!<9@+U+b+SfaJwP:x*ZH+2eFo=<:B1@s*sE71fPRrO1<BZTj2&Bh$/$.OMOsx33?;V7t>9VC8x=<leAy^?8PfrhUn.Fp:ZTIC:idnYXUISW+!V9L$E]uVl?P^$l$K^t[JY*0F:9NFu%/djGlX*>r90P&PL/YIl<OUCiFh+Duura%<BHBn@<a#ZE53:-;ve]:2pv6bZu3[ZcqEULpFQ@Nob&C3jEYP1@pN+]>IU,RvigGM%qJ&F&e$(2MLM@r,fFYQfBcQ3O,%VBlc@V%ocnnB0O/3P)PWCSI(GO?:N2%OidAO!3=oW4)9;<sa(PE:Mo-9KO7vF202P]F.m8)b;6d)B+J*5?Q0R(ao9S]$,_B2H=VG5,=sKh^W:eFLPRm&BT%@;VX$)??RL0Jw)S9cen+DEE$h/W;1A5_.=,y4;M:Pk<&CbVW%eR^tdR%)2Q0$YGZv2U4Fd1s@*qVwZk]8l36cs>1,CJe@,Iw>oGgrpdi&J/400^*OcDFJY?Xf-A?,(]L;6lJ^R@/Rh_R01y=3o)UL?^B8%&1*O>!30ZX@jsNs<vA?Q-*6?H/k/IR8:J8/)&;HkUdT+[;8!f&+cdAM!V@)pu@ii+hNEEm:JcLQXT^%@BR:b#Ah(mHE>c#j+HdHT!er9sDeuu;OF(qkb/GlX((r=X*2)c]!2f-en0kqFv&TY;^r$BZ&/@,LyIFH?Y;pdm5#!LRHZ4^]8_blB6Q9nfVgWoba97DD_!RF%JU$s#ME;&T@m2d4pyE(JT7H2-5B]kOP%6IDyN]Q7[8rD#EvVQb-RCC!m5.ni-#Y5/8UGL[%1&lSX.FHHY?)CU%9%Ju@/-R.h.by,s3NICqIW<X<bC36hMY?&@398[DTH<hbw%JI*DANj<qh:&+la)X-mcoF9N(O:VUZ7VFYEv$BBx@.,p:MO-enoo),*fbt&bqY;NLBpyFadYaqW3HK4>.lut-mdhQ:yJqJj6jH35P=;J&Huf(HRHl[FxoPFI6#8+n%lgd23u>Nhk1wjG!XNM7DTq/d?;I#YWjy?pNg]Zfhj>fpb.dg$Z_kF#vc-LxSQ&P^oQoRR$W/%3^LV3/5Ttc1T3%#K9$a9-S@EemAGG]F<%!:tT<&9-TeTtQPBg0)1D&rm%]!./8oEa2Pf]]_)07xFjv7jp-c05s=GR,co%@GoIu$w[cGgZ]/ZSx2N)IX5]u5Rpe2qY+0;w#JV]<$De^H_54sa[XbWvhPbr6_282vbX(*A*sjmPaIg4R7YE?,>eDd^3BBZp&b3GIZE%giy^i(i+d4/J?diuEkb+:H9S;*YrR7IiFNIEv^.*K7C5xW-J2#+naQ4EtBaU>=+B-_6x5kX/&%+#V,1RE&BfUs@g@:!!Up[(N>_;(!ZnlSN%obbW_1Nq>>rmmkb60iuv!;JvDQrAJpQX[@tlh7hi3pVn;3XYgLDF1=T9#],<0wYCeIa0dMQG$go&!S00..859tA(5#?)(lJ4mU374L]mu4>2t)gkF*>7tA_5jXD4LD,.]j/*sg[YrfLh:o3B,7&*Hx],6fDX^<UZQc&eBsol$9h(;KeC5^Sj,U)wPInTU.V7:@orgH49J+8r5a87i?EiP?:]mM=QcdY/SQ59QX5g?dcwA,Kt$jq4iIUi@,y/ch3aK4U2G6t&CpCIA_;U(/b*v&,!u1:4g3BDO1u)!YwcZiX$Be9UTKEsWWus46e7wF.^V]=i9PIl#7hQB6e7s1:,S39,&[K%+*r;.gWKMY8v$njno/8_e;nE%n4ZjAmpcNRbm.87H]Jvd1;ROb5,t4?YpC>DY.DDmCKwCfU3qs50mDfO,PkS2kRB(eg/C-A/*lKM.k9rFprCf@.2$EHfGN6EA8b4&N#*?_B,Qxq:.;<ARoN7UGh1qSOs-SH+2x^.45=A[Ml[bQ&0E81.xQ,gfHrg&)/>v:flc&0<kog?_4O&I)a?*6ab3F/QOf]j/m[$kBej#Kt&p2g!fc!bA0!5uQ[>,mi@[Q2c^a6$ysPc?vPAvw,qJdiwTJn#x$h,CqKZN,5pIPHN+]0*R]si;CxeY0i7Ab2tBaIg84Uhd9;Zd7v,wj9D:!sS?E2b7v%YQkT1/kIP!0fYroJr7.)-mm&i]bj<rsM-ynK8c%E[$$CZuBv5r<pG.N>&lCaxH=Y46eRR2we6q%N7?bl%=-W=..PqmNQiae?PV@2q@S3Qe4Aj4l&hdnOlWa[=%$1s(#?sP-xC#9oapJMc9<*s;<[PTTfPlDalZKlP2G]Rd2e$2hWa/buhn?tCy/-q5%HR<,T;^aq(Eq6>?:P4fnRoZu;bG/r3p.UqEJc$5-g06?Hdw.R.!xUlr,7HP3MEPS!urqq-8?%Y&/qK]ZiieLAJ38O_1[=bXX?aEyR---DC2_xPB&<)U4Lg!Mm.d&R^GhOw#k#1RIP1GtEb8[qbXkbeacZV>S[gtUT8Uy9YkZtnTE5_FiV6)gZG[^TW,:Y7VPU[WB5_@obU+JSP+jmsQ.a)=8pG&v2aN>D),bqM@.W=UKpbc#rml$Za4JL5iet7JbIjHJK-Qo:(:_Z,6rcI_^sR!Cc2GhOB_2,@S@@N,H8?r$Ze.,DvK^vIYjnL<!)yohaG+bcl#ss9lD[h*6KhxJ$ZNU+W#?(,;^6*#LCA,#:V]h>s?YRxgBZ$&cyw@cu6UI3HFTSAp&<^&$h9/s%k6G;]B^&;@W(B]4>#aP4eThF!sI56Se*R_Tr]8P([re_CTy%N:![LB6p5%I_q/EL,.N,e&jCYf^6GO&kf*t0OPtD+Z0sK;:;Y%%f9SQieP_.;LM*P!@.IPro-3O2bp3,ja5CjDRIvYc$m>k>,UpLQX=S/bC1Y3.+e9)CL)N%)VMi_#osEyH;s*r>Hs)AsbC]R=jyJX]kKI#cL2ET@C]Q4.FIn@+<$O/?vn*Ky-YAB7IP0a_heVfV9h&MygW3EHd!.vPL1l?P0=GITa?EASj>9#jhn?<Y(^VY[EICI@2eggnr16cmG2B]VXwi+N_PL]+&*[R<bFfg8dfNW^qtXj-D>CrRuHYv_ach<hco8nIl5p,bdvn?h8HI:=7^J6PPSEjlg>/-L5Df>PtL,38<2gLP/28xoqrVt5miPd@tAEa_uG&yVK42A#04MVxI+?_5TL3W0pPIf/!;GX[EAJ>D8kcRGBCvCDsE1(SsQ(NARBo[uB&Zn0F/fEn$kW>XYk&b4EVOt!t=nMc#_8*neTD*)g2KYAv4OW%76$/qWEo<.$WxCL;/.1a8IPc:I%M>+OuJG#((R7wYtZ_vPOyS*GuYumMaTgwO;#c#PWvIvX93w:;@g%FjJS!GJQrEa>qTs!T>h<9w6RKvg$5#Nnm2qnGPWX!aaw47b_rrQY*6<<%QPu1!qJMM_=YAv?(o-$p_gw.%I5)bnvur0R8GHO,B?1C/oiMJi)g3wUg%bvJn3Lj=lXy/8b+3glQemjZD9NQRQBGhZ?ZQ?erc:B!oD$JZo&?9bc)=9io![O6#CfU,7xa3:8Vt8Me19@/ks3[16^+U-lnsWNLOE-r%)9/Z:vibd.twR2lthylxNi0qPM-wbK:Ft14Dp+OQ;ouS82VQTiC9&oDCxdF$:<7Fh#AK4^mI8-vR+*3na>OhT4ytoHDVUdRQSBMbI4lH+KP<37e)kQ03lI,7MuetD^GQWhvZ.%%5(@sSF$Ems0^lWcyiCOmUy<bMqYq4I/14Ya_5?W)IG?#mRNp(=ZwPmn)G@XNq[?LgrWpM#KKEpIE8A@8B,r6Od*a38i=[WJk94.[tj9Na]+X@i_iZQj7TSHOrc3XrrmJ^*3;X^=v;bq6&b?IMWQo*jAj(VmRRC=hxeqo>pNN*.cWKjivNSQ8h.>o#M1_&a]PTR-r2b+P8-T3YDH95+bu,TFD?hnW[vqGLhTgH_MkQ>3d:L@?n!_LWZJ)g3j/.!&EqY@.ra?gsL-o[y_On-7(lIOCwbdJ,cCCWxsLDrw%K_hap@5Kx!fZ)kgI;7no!HA6$cD0>l1frD)URI^R+RkyoKV@7,></(;2C$VZ#Dh?o]&1suvy>-dJHQ2fA<F:.@xZYSd&jaj9DNBT,hf6YBc9s58Y9+kQ/owj$:BY]BI$1xFp#.oIDIt=(wgGN^Db<Bi-12IP4C,))Vjav:H1jZ+LtV2D$E7gl1!%,,m-+EdiZPmU6(xg-:(MM_[Ru]GadPCp7ZHpsl>W8cEVY&/R$=r1McT,Pn98y8b%EWIWp%6?sP;,d1v<f>:Ul1uA!()?H3]y8^Y>go^$eAy)P^F+x=$_^aFFingd(d/^MLOOrgTX?.3i!m.A=2=h<Oen0RJ](>qTEbsQ(LCr?9cx[NhU]>Gf^fH4(Yu]Wl9_@1a0iY.:k(!BdS,f^B/^+D[S$Z5.aYva8G6Si.^9=_oCkT7UAc/ZnGb-pp.RK9DD29RAZ=Ta/wd#)dR-usJ?@+D-5*CpgOU9J6m.&OujZ_i!ik&D3q24d([VcdEu=!k;.xo3X6!_(GS&H8OmfX/J[F/FC&]@CsIQm<W@Fm/A]#Z(*i3<)<ouj_)L40I$*sX[*R.(1f8TMpW!oTN=xT&Y$b_C?up-wPxFr*te2?d?i?:/b]dt,t]qS!mXvrD#Jv$Dqp+BBugVn(M59%e->LadX;#1KC,)n>!3U=^kb^HQdr:nn/0B3<BLHuJ%cC64l$KkBGM3)aW%@IdJI-d4g[2<u)H@Vh7@-ZN7<A5$8C%GcC)C*d[jMVSLT_j4eau70]LFG6HSLi$D0/1=@28J[$UL29iMiCjq&uOQJe4O^K@prE@&UKLK[P@+qoHf)]$jFhisiceuyYdLrkECORrG.$+%IBu8J3x/TYwJV%+Sg0Z*YT_HL;-TpkkkM#M*:[+))#>F<aOv:A@eEY_f?*+<#?gKu@Wl#@v1k0M3e6kLy:*1F5$&c>FM?<^YHKu!@X_S<#U!Z&pTYBh]vuBrOig$%X!^s]o^u!+)jVY5CaE#JwwWu1RgQ$*fh%LSRt.!ThJs7F_3?ITWC0UoP^OP%uo%hV?lTngOSy*vDWwV;D^LO78y5C,q7U)4[i-n!;XBhAHSi.$KrQ#9%eTRZ*D0]EckoKH?<NQv:??prH/_@=VWFd^22th#LgYcb4Yvs,xT<b9IOj/_FM2kcv617#))6vu/ufurdkpWKs;N@8-M%41#kV&)lll(mdF0j<gyL?;JLj-iuEX,tSn(jV8!30ND6od#(M$+X^:u*rS_wNIkukc,_yOtv8Oy!xJfsv0A.Tpc#dC$CHQTJ_+3Qdx1F!JU)>?iLhb6/#]qc!=M8N3cr&=/L_iu!mUO9+#w.HcvwyfdcN*@ZohQ]r-gh6Kt!@Q%+L0<Lc1kkm_]a//loW.Z-74Rf,GxkN:*jIEj1de*(JW%k7U#m4J@=;>fd#S)*j?=+%c$1sORojsPj4*UHwRviv@OHKZo)LN:)6[@$TkQ/orL?AB]I+2(-m?4lNUg.qouBCoJy#n?lD,ujJcK2LWmiTa,9jmaH2B>nSay*!WI+3&kW-AWMmmh48^S/IfH3tfp)BJ#A%d$oZOL@*fZ(q+^KecrOHIRAswXe7S^G?^x1_JJA?WiAmNpp5eAM&W!*IZgrmCF.a_8FbmukOV6&h]-CkKTP7s]!YFwT4e0c4OFqfy[16H;b5$5Gj@D2VFRx&I%%1P_cTKcKBu4&Z)]vno9KFkIO[keKeS1o&@D8)u)HFIFopxSVdS2u6;Lg4h=ytg8T64P?<dmw9nHUECq_g>xLhf%(R&KuqL8-$tpEmlvDU_Md14-a*MU01>9>)]50rQ[;Bg!!&n2aDK4LjL(2647l@_jV.8hHHd@2h<,1Jdd;<%,o><hESHSx0Jd4f=dmeFEE3NZDfVD*Q?YZsm[hB&I(*G@fQ#!Z;KuFoyT2BHOG0@w^Z3.iMJQ??eYbGVWiv$fi.fa/xaq<j!1qW_)3V;:L!xurq91MR;/H$.cX:Nh2PgiaAONLi75)Bj(YM;>0@DXs?r2rA!Hu(^Jp_B?BYTCZMR&AjRVQ%Zs!pZ)2,0+HE-#Brd-#-u.A[0Xg%bew+;e%GYxpDF%R(qit,6hSj]UD_lpE-Gc@J/FQN5l:QZnrYsSZ##UZb0sud<kUORZhRHau2!&up@8D<?d#).r;f#/jd$UduPgGx5ktfXB=Tx-y(O2,j09#?OT(<$ZR+-a^Ye@Ls@???-f?u$M5.mSkhb.2lu84#XQp,oHS*J$WjnRXWCnaNdmZ@pvEkx7!*$h?EP#xlClg0QD-au_Ih*S.G#U??_<lcpR/C_uXbyyJwH0hNCi1wnX^0(/y7hAmRkV#2k(fNq2ojS0+2<[RFd$3hW+PVHJJ=RNv[_Fl6/P]-5+5K#7;c5U1&F3K.m.duG6O@vjq=!tQSTZ(IQ_::8I&IETGywBaCmq:cJ&SYrX53wkZ3HHiS$2[DYgfTg#wg/AoPc&+P5my4Dd8rrJ.2f5Ze>&<Z_wy#6TcF:hTuk!opd5[48af[T;*([Fo&cp,($wW*-<#[lvk/dJ_v[n)+h2u#1N93a<M>4;$RPyD&0Sl8)OX3&_f[6*Oa>T6KO4CRa%sa_ikTw!*JCZdcm64:7W5+Wma9J,&nu&U02ra%(+y--+ScRX1Cbirp35<jo/CJKliaxBr(S1MKc>vXti6!GwpdCdjbU%cbAGnIfCUM8&Ry-Z]l7!FWqp4b.O5QurGoJ8549jue)$Os]uTxX4,Vh<K!-Yq&r@SmMFALTen9AQnWN@oi&]Nf$2>GdVb12d?-/-U:q]w?A6#*&GJt?:,sr,E**6mKq#wh)J*#csdp#iT+@#g(T([F<%t#PN1,R4^u/hZ)0$tq/O:%lEIivpYZ(PDU0AvDJF[=IiDKNV#LOIWQF-puXgkj4V-_iX-m)Z?E2be:-OB;2$H!k37XCH;67:heF?6,0@$yctc1qPt[*lc_kiF9$<ADjCHT=aJ/vI)+jo<Ogaoqiq,hQNw.hx*Doqcyw4ej>X[6/vMEkpodWfV$;:ey!do=aXeof,C>P<exlDrlZiR]tT%-)p9hTZcuO1bh7:luhY@h?gxVcSqXG^?x!9?DF5k)9)T[q96pK,6w7=pDbH3>XsA<8nM/pgMl(]+cF:e?^4hHVoGdUh278V8P=ygl#?7RPD<%4XJ:H0?8dY-)Ztg%P1YfbYI>omHT;rGa5t?4K=fkFB)TgX?i6jb5oxTYSSqno:L-=xHC+$!#v9pNpG^he]Eia)R&CK8m5Ss8[-B+3>Ff[gN=fuo)YH]rHkuRSXd,C%,CO$vamDnl%u-e2*M-EO(:^ZNTQyEu2lI3CB$el%n.+:4N;BsyW7VGH%d;K2-/d?j7[X[XZfV1iN)1.%r$>=kmgL<C]1fR3[o4E.DQYExk+xQJjGv3h,4l8U;AN/ukLVXe0?k$i7/G%]bFrPeuS/yvnt*)S,V<4/-@Q^mIBocgDLNmch%u);9/1oTWYUq9GlN@N]E>CTkh@3BVja5VImp:xT0L8l)DpFm?yk@8Q,gNDw,/pJja061bs+GJbp&oX.oOC*?A83#@rMQ-.D&y5_EuPZrjN[TJ^W,4+$d&,vs(m_q^*/WZeg1%ps6np&#A]Db=/*7.gn_^!*,=<CFeH[1pGPVXMM)TYOJsuUhjbhA6@7CT4y&?Q&#i8hy^_PqGVcv!W:*e*N9AxhxkE@HF#DvG:K.MDE?N)k[bj$2AjVvQa6nbMW/8_Mrrf:TLF!o<<t>r<Lq2ygCS).iQ_meU^gwdUmrK1$OTB*/9Ua;HBxEdX=cc_D_h#$*G;!LO7brBEoyu@f7>7?sK(B1BR2n3*;)p9,9vXX=#JEUitP;DG:OKVo3FoEAmKAFh:#LI1Sn&I%BAxk_*LiM#31lFKGr1V,d^ylL##7m#E2[2>fS8ih!*O3;>P;;a,m5$s;!=U7sj%cN?VT.1/L/W?8c:vqKOkq[#$.Ng55-/0*.@s-DWhp4iH+qZP@B)FxotIO3V0p6!gTpjyX>ZjIp9@G7A<=(7xi50@ns5slYaK^%6,);&(qnfZJwF8#bDHAtpU%^rd(vc>q#VsDd)v0XUGG9iyjlh$-/6n_Dh@GGqMigJ@e;eQ*v_FHl0P2l=]e5cH>9?yhK=BD-,R#)6o86t.SEdMs;A/FeGTu*DBFftg?DB0iASUND=-2Gv_u@6hD,6.^?/?>DvT2]/HPU^/e!bSE+nDV[8kRly>qn_7[hmc4m8r-:IH1%?O,Z<CxFd.fmNKNJyLXd8:=84QTQJ8/4pJ!k<8>w_id]oGA&^r5*ts%yK8[NME2!NSJ,i&q?lp,wE1-62;9C2gd9b4p<ylDiTR*nC.hX#Xj.R>Cf<r/I*iGIlccMp>4&TQ$CTBE[F3TOoiF,uNGK94+#oPxB!uVY;3r_ppugn.!/HIK+>koNN-djyhsdZF^Hq+@3(DS^<Rj=-UrYMYe@r<h3ieFSl_gj(B3UB?S!]Y6Dq]/GcgTv=gd=0i[<mIM3N@civTW@)!N1pD,,amtdMSq;j)!/oU4#A;;WVG4H02@sEhYQW_<&*tI/U2?kM4u[#RSJchAP@xgH0Nu1WOFL6yVbl$XN7f:5Pw6ma^dCnJ1WC!_YsriW=;8s7Y%$15dJG3O2ZD&q0-CbpQ[g6]9/bfc(h%6U?I)&t8RDdD,?s4SIESJld?[8moYJi5Zo,nKlV[-LuP/T6s?PmWtIHsa>8KljcRQAv?H[9>>Xu#t>>%?M6i&f5Q4KI2ok*D4:d.4ngY=4HTY#cm1i74,?Zy9$Hqq[w?)j!/5^yReXgGZF;(lBRHbbx_ESH3bAi:Nn]WVC,j[bA,:2/p1wi@o]E*Wa*u#JQm82G)C.EsjKpf;MOcB//Z)8h*q_sZl)0rcCD/CgQ*XPWT7Y[Bx[IIdAAR&5tDJv!BeovZ3Yc*E_7UEwY:Cg9Y+P1d&jbFXiY5M!3YMc3D7oTHR2fEevZsps!I,37duY(JT;U%3?=+L1*Fy@O#Mj3$:&JMc;YYk(Fhmj]i=MqF<?)sjo>SrHD/l)03#J8xgQ?0U@q2J@R8q>m/k#8XFtG*gM8rhPMM>[)m)gO7GOktbJ?D.xWW]3Z,+,cte6+TUc2#S&Z]ZG7L!BCV@Vr]S:=dX7*nM-Hq@BW7!77iAH#nZIQFD@soVM=>l5;]9fa;h+=jUI+1I_)gD-Rc+#iGidl,fIN+o+vnJSkVN?dJpTq#cnqOuV0V/<FJB-[T<LY1CLAV2f]L7=mO-Ubo7N1s8ZRBT=CXCBK3)DB3Aa^tt2EDp=f^Xmfg!,9>Lr%,nNnBGmnWA*,>(>W1#5-qldBG8_R>f:F+er!)2XW7Q2h/jI2l:5u]mBN_oSl[k2Gy$B$)IbV(r2,QMjbU0=aaKg5N@f3f%,W-:arg)9R?mt,Xhn!!^DrMe9tNh<d+c*$jea#TSwWn$MYn.c%]vup*UR)LAL4_3VYqxcNBdvJn:T+[1;dhLfM,X<gt>te,kVP9>m9ZH9NL%N[DtnkCk43)433,DdO.DS;*:srJ][iq:Bu:da?X6if-0eL!;2YVmyh:*<7oI(yVRkc3Y1/[kgslD?;E-oex7LK,ler3K,;:K]=p1C3NO(]2Qq%KQ/j0&OP7.Qk?p/OlX%2#PCCSQ;>^&Qq0Cy_Z:cK%p-y5LYc]wXJvmr^G$my3M/3W_U4@##Gh/$(K_v#BUHO(qZH5Ta/H:rnV3i+K0ZkE97F#d=srr<AXtN,@Q:iB+^^Y4*M53NtE=cJ/wxgUd_N^)>%+29c*##Y)Cc+CnOr%(?5,t+0D6%4;BGhArO8QTs^p!(kf1cHVIBK$K^=X>gf%:Fuj6ym0&<TMiOnkO:J704(c[p^!R0WG^IPfj_v-7gi0otNgrun[du/]?;trU2)e)s]orNY-*p;NHVEQworvOrdF?b%ZTm4v34;M+0LG)ij6h.0*!Z;0>r#5EtdtCb&jWLqHY*db3*Ima,m9?Z7T8sqOY**M0fVmw9ge=K^XJR=lCSC+^^216iB:4qSCyd4s]TFSuTgBP&c8*%m7<U-dNA6C!h1,#O7PnTlit)=bim8;b*lc/(TQy0U:TD,xRGFMJj^&T*FUi/[ptCbSRb-pIn,n/3ge-;:C2Tf.S@L*Pim;y59W>D%=^VHUOy@2IlB$v-*_M,0Km+NG(LsF*Xnx$Fh=qiHYp##LV8r5lj.!r3t6n@bcD<vw)VphA*YDIBQ>JFs/gq:2:*x_5DN]E,kLpp)(]ZwySLd=flHO2sck-hifIR$tKMx[<_oW4Dn3lh_>(yMY,KksdsgQyO!i/Lg?UWvo;Mrwh,Xm[5&ul>]k+RB^UQ.qPJ(,eYjke#8kEO.O;bTJ$mJf:_k7C;J5hl/iP_Q*afCE8DU0fj#MDc!t)A<r@A=<]-Ng?4jQJYHW)G&X#c.IXe68PJofm?:wUIY<h4?NMrDnV*DkyhfqC=313!5SR_+,%Bil4q:X[_ZTAtwIt[6o/ZKVG47CNv%A6g4a(?:TkMB#(Xrsmq!Dth4>6X$&N>!*d1@whvKUkk@BXFX/ra$s9DCn@=,UY/x^PhSBr8@LSwj[n^e!3Y)*qcBBir_IF,uQl$BJjs9W_i=M4vcH:Y.F_,6g40oyAV:w6]*L=@&RU;$n.CSiS[Jc<qDE*Hu16po/ymiD#uYXb]Ha>N%?NEBhyA[BqiI5v*@jLT2PCf,+(GYKEFgLK%hI)f;6OMCLS2OE73l=QE:cV1I5U/DxrttK[nrH*Rvhs^wM5$5jxuI0+pr,D]$b&URBE]!n_&ao>MgsUl#UASX/mj.8lPeENcC/!t<oXq3ZBG_<-u!#4dO6$.4/js)i>UbHjgaQng^b)L;u8s@P$7NNaKcIc^aBA:X?9)4wfi5BLn]1)o)_M/W3^s8Vco0_IAma>ou_l0YQ/6gxCav?S>Qg=(oOm^jkPtYlHw#Y?FJKD!ID*rb6-nhG5I>g]l4a?P0p;(,rb_Np]b95KAbb/?L:^6<F)r*c9bEt=P9VG;&)]:/9UEiU+27ZoEa_jEQ(TeSr8v9lJX_Rj*Hh]#w)k7$Ze/oY*q4#rg3ll*rFR1l^!Kp^NL?5Lr($tZm,RB)1qQJ[eDm7nm<q)=l_]/hsO6l:OF=Hc$qa9Y4XmQagQ^q&W3M0oeejiL%o:Q/f7k[C*/FMl;e5d9%[6Ibs@*+rMg/fXc2FSYj[++mSG:<sPBa>+Okkt[mvK8Mc/P=LB4^jKS1A3eo<JDu$(DL]KUA&Z@/gZt;VZm4hxYY89-w5RDv$)@=iDE8@7jkFU7Utyka-2od<kAu[bfT_m75E@Xo7?Z/R-ys&wr:!,!eHPn77B^4:e(,U(JY<Je71yp7o&L*=%u:dg4oZAICehlohYf7wQIaH%NjEl.O1lbFU5GrVZrPc#D3gSxvnTPJ1@)ON42^sE6RnX@f)o,1y@t^jkyRdUn+k9eO8>ckc65AduxNqFXEv!P!^qw7YAo_g19R!cUOpgKcwfnWdm7L0lEw97O$9h&])L]qe&Tp9su:bO4CaTkJE4Jp2ksk,wXJKfGfKqS9Uetmlr<WI9^27NroHP>j';
+function dec(s){const m=new Map();for(let i=0;i<85;i++)m.set(A[i],i);const o=[];let v=0,n=0;for(let k=0;k<s.length;k++){v=v*85+m.get(s[k]);if(++n===5){o.push(v>>>24,v>>>16&255,v>>>8&255,v&255);v=0;n=0}}if(n){for(let i=n;i<5;i++)v=v*85+84;for(let i=0;i<n-1;i++)o.push(v>>>(24-8*i)&255)}return Buffer.from(o)}
+const w=new WebAssembly.Instance(new WebAssembly.Module(brotliDecompressSync(dec(B))),{}).exports;
+const mem=()=>new Uint8Array(w.memory.buffer);
+const F='URFDLB';
+const moveName=m=>F[(m/3)|0]+['','2',"'"][m%3];
+function initTables(){w.wasm_init()}
+function solveCube(f,o){const s=typeof f==='string'?f:'';if(s.length!==54)return{moves:[],bestLen:25,completedD1:-1,nodes:0};const m=mem();m.set(Buffer.from(s,'ascii'),w.wasm_in_ptr());const sd=o.seedMoves&&o.seedMoves.length?o.seedMoves:null;const sc=sd?Math.min(sd.length,32):0;if(sd)for(let i=0;i<sc;i++)m[w.wasm_seed_ptr()+i]=sd[i];const b=w.wasm_solve(o.nodeBudget>>>0,o.startD1|0,(o.seedLen??25)|0,sc,(o.maxD1??-1)|0);const nd=w.wasm_nodes()>>>0;const c=w.wasm_completed_d1()|0;if(b<0||b>32)return{moves:[],bestLen:25,completedD1:c,nodes:nd};const mv=[];const p=w.wasm_out_ptr();for(let i=0;i<b;i++)mv.push(m[p+i]);return{moves:mv,bestLen:b,completedD1:c,nodes:nd}}
+const I=process.env.MAKEFUN_INPUT_DIR??'/input';
+const O=process.env.MAKEFUN_OUTPUT_DIR??'/output';
 initTables();
-const ids = readdirSync(I).sort();
-
-// Pass 1: fast sweep, 3M nodes per cube. Keep the parsed cube so Pass 2
-// resumes from the same state without re-reading the file.
-const results = [];
-let spentPass1 = 0;
-for (const id of ids) {
-  let r = { cube: null, moves: [], bestLen: 25, completedD1: -1, nodes: 0 };
-  try {
-    const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
-    if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-    const s = solveCube(cube, { nodeBudget: PASS1_PER_CUBE });
-    r = { cube, moves: s.moves, bestLen: s.bestLen, completedD1: s.completedD1, nodes: s.nodes };
-    spentPass1 += s.nodes;
-  } catch {
-    // A cube that cannot be read or solved still gets a valid (empty) answer
-    // so the rest of the set is scored instead of the whole run failing.
-    r = { cube: null, moves: [], bestLen: 25, completedD1: -1, nodes: 0 };
-  }
-  results.push(r);
-}
-
-// Pass 2: focused deepening. bestLen is 25 exactly when Pass 1 found no
-// solution, so effLen = bestLen already gives unsolved cubes the top weight.
-const remaining = Math.max(0, TOTAL_NODES - spentPass1);
-const weights = results.map((r) => (r.bestLen <= 14 ? 0 : (r.bestLen - 14) * (r.bestLen - 14)));
-const totalWeight = weights.reduce((a, b) => a + b, 0);
-if (remaining > 0 && totalWeight > 0) {
-  let assigned = 0;
-  let lastActive = -1;
-  for (let i = 0; i < ids.length; i++) if (weights[i] > 0) lastActive = i;
-  for (let i = 0; i < ids.length; i++) {
-    if (weights[i] === 0 || results[i].cube === null) continue;
-    let share = Math.floor((remaining * weights[i]) / totalWeight);
-    if (i === lastActive) share = remaining - assigned;
-    assigned += share;
-    if (share <= 0) continue;
-    try {
-      const s = solveCube(results[i].cube, {
-        nodeBudget: share,
-        startD1: results[i].completedD1 + 1,
-        seedMoves: results[i].moves.length > 0 ? results[i].moves : null,
-        seedLen: results[i].bestLen,
-      });
-      if (s.moves.length > 0) {
-        results[i] = {
-          cube: results[i].cube,
-          moves: s.moves,
-          bestLen: s.bestLen,
-          completedD1: s.completedD1,
-          nodes: results[i].nodes + s.nodes,
-        };
-      }
-    } catch {
-      // Keep the Pass 1 result.
-    }
-  }
-}
-
-for (let i = 0; i < ids.length; i++) {
-  mkdirSync(join(O, ids[i]), { recursive: true });
-  writeFileSync(join(O, ids[i], 'solution.txt'), results[i].moves.map(moveName).join(' ') + '\n');
-}
+const ids=readdirSync(I).sort();
+const R=[];
+let sp=0;
+for(const id of ids){let r={facelets:null,moves:[],bestLen:25,completedD1:-1};try{const f=readFileSync(join(I,id,'cube.txt'),'utf8').trim();if(f.length!==54)throw new Error(id);const s=solveCube(f,{nodeBudget:3e6});r={facelets:f,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1};sp+=s.nodes}catch{}R.push(r)}
+const rem=Math.max(0,2e8-sp);
+const wt=R.map(r=>r.bestLen<=14?0:(r.bestLen-14)*(r.bestLen-14));
+const tw=wt.reduce((a,b)=>a+b,0);
+if(rem>0&&tw>0){let as=0,la=-1;for(let i=0;i<ids.length;i++)if(wt[i]>0)la=i;for(let i=0;i<ids.length;i++){if(wt[i]===0||R[i].facelets===null)continue;let sh=Math.floor(rem*wt[i]/tw);if(i===la)sh=rem-as;as+=sh;if(sh<=0)continue;try{const s=solveCube(R[i].facelets,{nodeBudget:sh,startD1:R[i].completedD1+1,seedMoves:R[i].moves.length?R[i].moves:null,seedLen:R[i].bestLen});if(s.moves.length)R[i]={facelets:R[i].facelets,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1}}catch{}}}
+for(const[mn,d1,cp]of[[19,13,26e6],[18,14,0]])for(let i=0;i<ids.length;i++){const r=R[i];if(!r.facelets||r.bestLen<mn)continue;const c=cp||(r.bestLen>=20?2e7:5e7);try{const s=solveCube(r.facelets,{nodeBudget:c,startD1:d1,maxD1:d1,seedMoves:r.moves.length?r.moves:null,seedLen:r.bestLen});if(s.moves.length&&s.bestLen<r.bestLen)R[i]={facelets:r.facelets,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1}}catch{}}
+for(let i=0;i<ids.length;i++){mkdirSync(join(O,ids[i]),{recursive:true});writeFileSync(join(O,ids[i],'solution.txt'),R[i].moves.map(moveName).join(' ')+'\n')}
