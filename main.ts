@@ -1,25 +1,746 @@
-import{mkdirSync,readdirSync,readFileSync,writeFileSync}from'node:fs';
+// build-v6: G1-Sandwich + solveG1/h2 + (14,5) harvester + 3-axis IDA* + GLOBAL NODE BUDGET.
+// Single file, pure JS, Zero-WASM. v5 monolith + v4's proven solveG1 (cpSlice2/epSlice2)
+// restored into the sandwich probe, and Aris's global WORK budget replacing
+// every per-cube cap. Budgeting is by NODE COUNT, never by the clock:
+// competition.yaml l.51 "budget the wall by work, not by the clock".
+// One shared counter WORK_USED (WORK units) is checked by every DFS.
+// Weights: sandwich node = 1, solveG1 DFS node = 3, 3-axis IDA* node = 27
+// (sandwich ~8M nodes/s, IDA* ~0.3M nodes/s on this VM; 8/0.3 = 26.7 -> 27).
+import{readFileSync,readdirSync,mkdirSync,writeFileSync}from'node:fs';
+const FC=[85,82,70,68,76,66],FH='URFDLB';
+const CPs="301245674120756315230467012356740263415701374526";
+const COs="000000002001100212002100000000000120021000120021";
+const EPs="3012456789:;8123;56749:00923486715:;0123567489:;01:34597826;012;456:8937";
+const EOs="000000000000000000000000010001001100000000000000000000000000000100010011";
+const CF=")*5'3G!EP#N,>;0<M9BVKD2T";
+const EF="&+(4$F\"OA1=:?LCU8-6JSHQ/";
+const CN="URFUFLULBUBRDFRDLFDBLDRB";
+const EN="URUFULUBDRDFDLDBFRFLBLBR";
+const RP="210/.-,+*58;47:369#&)\"%(!$'EFGHIJKLMTQNUROVSP>AD=@C<?B";
+const FS=[1,2,0,4,5,3];
+const GU="#&)\"%(!$'3456789:;EFGHIJKLMB?<C@=DA>NOPQRSTUV*+,-./012";
+const GF="DCBA@?>=<MLKJIHGFE;:9876543)('&%$#\"!210/.-,+*VUTSRQPON";
+const GL="#\"!&%$)('GFEJIHMLK543876;:9>=<A@?DCB,+*/.-210PONSRQVUT";
+export const M2=[0,1,2,4,7,9,10,11,13,16];
+export const P2M=[1,1,1,0,1,0,0,1,0,1,1,1,0,1,0,0,1,0];
+export const MF=[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5];
+const P3=[1,3,9,27,81,243,729],P2=[1,2,4,8,16,32,64,128,256,512,1024];
+const FT=[1,1,2,6,24,120,720,5040,40320];
+const cf=(i,n)=>CF.charCodeAt(i*3+n)-33,ef=(i,n)=>EF.charCodeAt(i*2+n)-33;
+export function S0(){const s=new Int32Array(40);for(let i=0;i<8;i++)s[i]=i;for(let i=0;i<12;i++)s[16+i]=i;return s;}
+export function cm(a,ao,b,bo,o){for(let j=0;j<8;j++){o[j]=a[ao+b[bo+j]];o[8+j]=(a[ao+8+b[bo+j]]+b[bo+8+j])%3;}for(let j=0;j<12;j++){o[16+j]=a[ao+16+b[bo+16+j]];o[28+j]=(a[ao+28+b[bo+16+j]]+b[bo+28+j])%2;}return o;}
+const BF=[];
+for(let f=0;f<6;f++){const s=S0();for(let j=0;j<8;j++){s[j]=CPs.charCodeAt(f*8+j)-48;s[8+j]=COs.charCodeAt(f*8+j)-48;}for(let j=0;j<12;j++){s[16+j]=EPs.charCodeAt(f*12+j)-48;s[28+j]=EOs.charCodeAt(f*12+j)-48;}BF.push(s);}
+export const MC=new Int32Array(18*40);
+{const t=new Int32Array(40);
+for(let m=0;m<18;m++){const f=(m/3)|0,r=(m%3)+1,b=m*40;
+for(let i=0;i<8;i++)MC[b+i]=i;for(let i=0;i<12;i++)MC[b+16+i]=i;
+for(let k=0;k<r;k++){cm(MC,b,BF[f],0,t);MC.set(t,b);}}}
+export function tf(st){const o=new Array(54);for(let i=0;i<6;i++)o[9*i+4]=FC[i];for(let i=0;i<8;i++)for(let n=0;n<3;n++)o[cf(i,(n+st[8+i])%3)]=CN.charCodeAt(st[i]*3+n);for(let i=0;i<12;i++)for(let n=0;n<2;n++)o[ef(i,(n+st[28+i])%2)]=EN.charCodeAt(st[16+i]*2+n);return o;}
+export function ff(s){if(s.length!==54)return null;for(let i=0;i<54;i++)if(FC.indexOf(s[i])<0)return null;for(let i=0;i<6;i++)if(s[9*i+4]!==FC[i])return null;const st=S0(),sc=new Array(8).fill(false);
+for(let i=0;i<8;i++){let o=0;while(o<3&&s[cf(i,o)]!==85&&s[cf(i,o)]!==68)o++;if(o===3)return null;const c1=s[cf(i,(o+1)%3)],c2=s[cf(i,(o+2)%3)],w=s[cf(i,o)];let j=-1;for(let k=0;k<8;k++)if(CN.charCodeAt(k*3)===w&&CN.charCodeAt(k*3+1)===c1&&CN.charCodeAt(k*3+2)===c2){j=k;break;}if(j<0||sc[j])return null;sc[j]=true;st[i]=j;st[8+i]=o;}
+const se=new Array(12).fill(false);
+for(let i=0;i<12;i++){const a=s[ef(i,0)],b=s[ef(i,1)];let j=-1,o=0;for(let k=0;k<12;k++)if(EN.charCodeAt(k*2)===a&&EN.charCodeAt(k*2+1)===b){j=k;o=0;break;}if(j<0)for(let k=0;k<12;k++)if(EN.charCodeAt(k*2)===b&&EN.charCodeAt(k*2+1)===a){j=k;o=1;break;}if(j<0||se[j])return null;se[j]=true;st[16+i]=j;st[28+i]=o;}
+const bk=tf(st);for(let i=0;i<54;i++)if(bk[i]!==s[i])return null;return st;}
+export function rf(s,t){t=((t%3)+3)%3;let c=s.slice();while(t-->0){const o=new Array(54);for(let i=0;i<54;i++)o[RP.charCodeAt(i)-33]=FC[FS[FC.indexOf(c[i])]];c=o;}return c;}
+export function apS(st,k){const c=ff(rf(tf(st),k));if(!c)throw new Error('apS');return c;}
+export function inv(st){const o=S0();for(let i=0;i<8;i++){o[st[i]]=i;o[8+st[i]]=(3-st[8+i])%3;}for(let i=0;i<12;i++){o[16+st[16+i]]=i;o[28+st[16+i]]=st[28+i];}return o;}
+export function mn(m){const f=FH[(m/3)|0],p=m%3;return p===0?f:p===1?f+'2':f+"'";}
+export function iv(m){const p=m%3;return p===1?m:p===0?m+2:m-2;}
+export function sm(seq){const o=[];for(let i=0;i<seq.length;i++){const m=seq[i],f=(m/3)|0,q=(m%3)+1,n=o.length;if(n>0){const t=o[n-1],tf2=(t/3)|0;if(tf2===f){const tq=(t%3)+1,s=(tq+q)%4;o.pop();if(s!==0)o.push(f*3+(s-1));continue;}}o.push(m);}return o;}
+export function cnk(n,k){if(n<k)return 0;if(k>n/2)k=n-k;let s=1,i=n,j=1;while(j<=k){s=s*i/j;i--;j++;}return s;}
+export function pi(a,o,n){let x=0;for(let i=0;i<n;i++){let k=0;for(let j=i+1;j<n;j++)if(a[o+j]<a[o+i])k++;x+=k*FT[n-1-i];}return x;}
+export function pir(a,o,n,b){let x=0;for(let i=0;i<n;i++){const v=a[o+i]-b;let k=0;for(let j=i+1;j<n;j++)if(a[o+j]-b<v)k++;x+=k*FT[n-1-i];}return x;}
+export function pfi(x,n,o,off){const av=[0,1,2,3,4,5,6,7];let L=n;for(let i=0;i<n;i++){const f=FT[n-1-i],k=(x/f)|0;x%=f;o[off+i]=av[k];L--;for(let j=k;j<L;j++)av[j]=av[j+1];}}
+export function rS(st){for(let i=0;i<8;i++){st[i]=i;st[8+i]=0;}for(let i=0;i<12;i++){st[16+i]=i;st[28+i]=0;}}
+export function twS(st,t){rS(st);let s=0;for(let i=0;i<7;i++){st[8+i]=t%3;s+=st[8+i];t=(t/3)|0;}st[15]=(3-s%3)%3;}
+export function flS(st,t){rS(st);let s=0;for(let i=0;i<11;i++){st[28+i]=t%2;s+=st[28+i];t=(t/2)|0;}st[39]=(2-s%2)%2;}
+export function slS(st,r){rS(st);let m4=0;while(cnk(m4+1,4)<=r)m4++;r-=cnk(m4,4);let m3=0;while(cnk(m3+1,3)<=r)m3++;r-=cnk(m3,3);let m2=0;while(cnk(m2+1,2)<=r)m2++;r-=cnk(m2,2);const m1=r,p=[11-m4,11-m3,11-m2,11-m1];let k=0;for(let j=0;j<12;j++)if(j!==p[0]&&j!==p[1]&&j!==p[2]&&j!==p[3])st[16+j]=k++;for(let q=0;q<4;q++)st[16+p[q]]=8+q;}
+export function cpS(st,x){rS(st);pfi(x,8,st,0);}
+export function epS(st,x){rS(st);pfi(x,8,st,16);}
+export function s2S(st,x){rS(st);const p=[0,0,0,0];pfi(x,4,p,0);for(let k=0;k<4;k++)st[24+k]=8+p[k];}
+export function twG(st){let v=0;for(let i=0;i<7;i++)v+=st[8+i]*P3[i];return v;}
+export function flG(st){let v=0;for(let i=0;i<11;i++)v+=st[28+i]*P2[i];return v;}
+export function slG(st){const p=[];let n=0;for(let j=0;j<12;j++)if(st[16+j]>=8)p[n++]=j;return cnk(11-p[3],1)+cnk(11-p[2],2)+cnk(11-p[1],3)+cnk(11-p[0],4);}
+export function cpG(st){return pi(st,0,8);}
+export function ep8(st){return pir(st,16,8,0);}
+export function s2G(st){return pir(st,24,4,8);}
+export function fc(st){return[flG(st),slG(st),twG(st)];}
+export function isS(st){for(let i=0;i<8;i++)if(st[i]!==i||st[8+i]!==0)return false;for(let i=0;i<12;i++)if(st[16+i]!==i||st[28+i]!==0)return false;return true;}
+
+export const TM=new Uint16Array(2187*18),FM=new Uint16Array(2048*18),SM=new Uint16Array(495*18);
+export const CPM=new Uint8Array(18*8),EPM=new Uint8Array(18*12);
+export const CPMV=new Uint16Array(40320*10),EPMV=new Uint16Array(40320*10),S2MV=new Uint8Array(24*10);
+function bmt(size,set,get,nc,out){const c=S0(),t=new Int32Array(40);for(let i=0;i<size;i++){set(c,i);for(let f=0;f<6;f++){for(let p=0;p<3;p++){cm(c,0,MC,f*3*40,t);c.set(t);out[i*nc+f*3+p]=get(c);}cm(c,0,MC,f*3*40,t);c.set(t);}}return out;}
+export function initMove(){
+  bmt(2187,twS,twG,18,TM);bmt(2048,flS,flG,18,FM);bmt(495,slS,slG,18,SM);
+  for(let m=0;m<18;m++)for(let j=0;j<8;j++)CPM[m*8+j]=MC[m*40+j];
+  for(let m=0;m<18;m++)for(let j=0;j<12;j++)EPM[m*12+j]=MC[m*40+16+j];
+  let p=new Array(8),np=new Array(8);
+  for(let x=0;x<40320;x++){pfi(x,8,p,0);for(let k=0;k<10;k++){const b=M2[k]*8;for(let j=0;j<8;j++)np[j]=p[CPM[b+j]];CPMV[x*10+k]=pi(np,0,8);}}
+  for(let x=0;x<40320;x++){pfi(x,8,p,0);for(let k=0;k<10;k++){const b=M2[k]*12;for(let j=0;j<8;j++)np[j]=p[EPM[b+j]];EPMV[x*10+k]=pi(np,0,8);}}
+  p=new Array(4);np=new Array(4);
+  for(let x=0;x<24;x++){pfi(x,4,p,0);for(let k=0;k<10;k++){const b=M2[k]*12;for(let j=0;j<4;j++)np[j]=p[EPM[b+8+j]-8];S2MV[x*10+k]=pi(np,0,4);}}
+}
+export const SP=[];export const SD=new Int8Array(16);
+export const FP=new Uint8Array(16*6),SMV=new Uint8Array(16*18),S1=new Uint8Array(18),S2=new Uint8Array(18);
+export const CSP=new Uint8Array(16*8),ESP=new Uint8Array(16*12),ESF=new Uint8Array(16*12),PFB=new Uint8Array(16);
+export const STW=new Uint16Array(16*2187);
+export const COF=new Uint16Array(2048*495).fill(0xFFFF),SOF=new Uint8Array(2048*495);
+export const RFL=new Uint16Array(64430),RSL=new Uint16Array(64430),SST=new Uint16Array(64430);
+export let NCL=0;
+export const SLP=new Uint8Array(495*4),SLM=new Uint16Array(495);
+function slP(s){let r=s,m4=0;while(cnk(m4+1,4)<=r)m4++;r-=cnk(m4,4);let m3=0;while(cnk(m3+1,3)<=r)m3++;r-=cnk(m3,3);let m2=0;while(cnk(m2+1,2)<=r)m2++;r-=cnk(m2,2);const m1=r;return[11-m4,11-m3,11-m2,11-m1];}
+for(let s=0;s<495;s++){const p=slP(s);for(let k=0;k<4;k++)SLP[s*4+k]=p[k];let m=0;for(let k=0;k<4;k++)m|=1<<p[k];SLM[s]=m;}
+function cperm(a,b){const o=new Array(54);for(let i=0;i<54;i++)o[i]=a[b[i]];return o;}
+export function stf(t,s){const co=[0,0,0,0,0,0,0,0];let x=t,sum=0;for(let i=0;i<7;i++){co[i]=x%3;sum+=co[i];x=(x/3)|0;}co[7]=(3-sum%3)%3;const nc=[0,0,0,0,0,0,0,0],b=s*8,neg=SD[s]===-1;for(let j=0;j<8;j++)nc[CSP[b+j]]=neg?(3-co[j])%3:co[j];let v=0;for(let i=0;i<7;i++)v+=nc[i]*P3[i];return v;}
+export function cpf(fl,sl,s){const b=s*12;let s11=0;for(let j=0;j<11;j++)s11+=(fl>>j)&1;const eo11=s11&1,pb=sl*4,sm=SLM[sl],fb=PFB[s]?0:1;let fl2=0;for(let j=0;j<12;j++){const ob=j<11?((fl>>j)&1):eo11,bit=ob^ESF[b+j]^(((sm>>j)&1)?fb:0),pj=ESP[b+j];if(pj<11)fl2|=bit<<pj;}
+let a0=ESP[b+SLP[pb]],a1=ESP[b+SLP[pb+1]],a2=ESP[b+SLP[pb+2]],a3=ESP[b+SLP[pb+3]],t;
+if(a0>a1){t=a0;a0=a1;a1=t;}if(a2>a3){t=a2;a2=a3;a3=t;}if(a0>a2){t=a0;a0=a2;a2=t;}if(a1>a3){t=a1;a1=a3;a3=t;}if(a1>a2){t=a1;a1=a2;a2=t;}
+const m1=11-a3,m2=11-a2,m3=11-a1,m4=11-a0;return[fl2,cnk(m1,1)+cnk(m2,2)+cnk(m3,3)+cnk(m4,4)];}
+export function initSym(){
+  const dec=s=>{const o=new Uint8Array(54);for(let i=0;i<54;i++)o[i]=s.charCodeAt(i)-33;return o;};
+  const gens=[[dec(GU),1],[dec(GF),1],[dec(GL),-1]];
+  const key=p=>p.join(',');
+  const seen=new Map(),id=[...Array(54).keys()];
+  seen.set(key(id),{p:id,d:1});SP.push(id);SD[0]=1;
+  const q=[id];
+  while(q.length){const cur=q.pop(),cd=seen.get(key(cur)).d;
+    for(const[g,gd]of gens)for(const nx of[cperm(cur,g),cperm(g,cur)]){const k=key(nx);
+      if(!seen.has(k)){seen.set(k,{p:nx,d:cd*gd});SP.push(nx);SD[SP.length-1]=cd*gd;q.push(nx);}}}
+  if(SP.length!==16)throw new Error('D4h closure != 16');
+  for(let s=0;s<16;s++)for(let f=0;f<6;f++)FP[s*6+f]=(SP[s][9*f+4]/9)|0;
+  for(let s=0;s<16;s++)for(let m=0;m<18;m++){const f=(m/3)|0,p=m%3;SMV[s*18+m]=FP[s*6+f]*3+(SD[s]===1?p:(p===1?1:2-p));}
+  for(let m=0;m<18;m++){const f=(m/3)|0,p=m%3;S1[m]=FS[f]*3+p;}
+  for(let m=0;m<18;m++)S2[m]=S1[S1[m]];
+  const cAt=new Array(54).fill(-1),eAt=new Array(54).fill(-1),eSl=new Array(54).fill(0);
+  for(let j=0;j<8;j++)for(let k=0;k<3;k++)cAt[cf(j,k)]=j;
+  for(let j=0;j<12;j++){eAt[ef(j,0)]=j;eSl[ef(j,0)]=0;eAt[ef(j,1)]=j;eSl[ef(j,1)]=1;}
+  for(let s=0;s<16;s++){for(let j=0;j<12;j++){const p0=SP[s][ef(j,0)];ESP[s*12+j]=eAt[p0];ESF[s*12+j]=eSl[p0];}
+    for(let j=0;j<8;j++)CSP[s*8+j]=cAt[SP[s][cf(j,0)]];}
+  for(let s=0;s<16;s++)PFB[s]=(FP[s*6+2]===2||FP[s*6+2]===5)?1:0;
+  for(let s=0;s<16;s++)for(let t=0;t<2187;t++)STW[s*2187+t]=stf(t,s);
+  const iv=new Array(16).fill(0);
+  for(let s=0;s<16;s++)for(let t=0;t<16;t++){const c=cperm(SP[t],SP[s]);let ok=true;for(let i=0;i<54;i++)if(c[i]!==i){ok=false;break;}if(ok)iv[s]=t;}
+  let count=0;
+  for(let fl=0;fl<2048;fl++)for(let sl=0;sl<495;sl++){const idx=fl*495+sl;
+    if(COF[idx]!==0xFFFF)continue;
+    if(count>=64430)throw new Error('class count exceeds 64430');
+    RFL[count]=fl;RSL[count]=sl;COF[idx]=count;SOF[idx]=0;
+    for(let s=0;s<16;s++){const pr=cpf(fl,sl,s);
+      if(pr[0]===fl&&pr[1]===sl)SST[count]|=1<<s;
+      const idx1=pr[0]*495+pr[1];
+      if(COF[idx1]===0xFFFF){COF[idx1]=count;SOF[idx1]=iv[s];}}
+    count++;}
+  NCL=count;return count;
+}
+export function clsOf(fl,sl){const i=fl*495+sl;return[COF[i],SOF[i]];}
+export function bigH(fl,sl,tw){const i=fl*495+sl,c=COF[i];return bg(c*2187+STW[SOF[i]*2187+tw]);}
+export function bg(ix){const b=BIG[ix>>1];return(b>>((ix&1)<<2))&15;}
+
+export const BIG=new Uint8Array(70454205);
+const TP=new Uint16Array(16*18*2187);
+export let BH=null;
+export function initBig(){
+  for(let s=0;s<16;s++)for(let m=0;m<18;m++){const d=(s*18+m)*2187,b=s*2187;for(let t=0;t<2187;t++)TP[d+t]=STW[b+TM[t*18+m]];}
+  BIG.fill(0xFF);BH=new Array(13).fill(0);
+  const Q=new Int32Array(9000000),TMP=new Int32Array(8000000),CNT=new Uint32Array(64430),OFF=new Uint32Array(64431),CUR=new Uint32Array(64430),CMC=new Int32Array(18),CMS=new Int32Array(18);
+  BIG[0]=0xF0;BH[0]=1;Q[0]=0;let tail=1,ls=0,le=1;
+  for(let d=0;d<=8;d++){const enq=d<8,nd=d+1;
+    CNT.fill(0);
+    for(let i=ls;i<le;i++)CNT[(Q[i]/2187)|0]++;
+    OFF[0]=0;for(let c=0;c<64430;c++)OFF[c+1]=OFF[c]+CNT[c];
+    for(let c=0;c<64430;c++)CUR[c]=OFF[c];
+    for(let i=ls;i<le;i++){const cls=(Q[i]/2187)|0;TMP[CUR[cls]++]=Q[i];}
+    for(let c=0;c<64430;c++){const ss=OFF[c],se=OFF[c+1];if(ss===se)continue;
+      const f0=RFL[c],s0=RSL[c];
+      for(let m=0;m<18;m++){const f1=FM[f0*18+m],s1=SM[s0*18+m],i1=f1*495+s1;CMC[m]=COF[i1];CMS[m]=SOF[i1];}
+      for(let m=0;m<18;m++){const c1=CMC[m],sym=CMS[m],c1b=c1*2187,pm=(sym*18+m)*2187;
+        for(let k=ss;k<se;k++){const t=TMP[k]-c*2187,t2=TP[pm+t],ni=c1b+t2,by=ni>>1,sh=(ni&1)<<2,bv=BIG[by];
+          if(((bv>>sh)&15)!==15)continue;
+          BIG[by]=(bv&(0xF0>>sh))|(nd<<sh);BH[nd]++;
+          if(enq)Q[tail++]=ni;
+          const stab=SST[c1];
+          if(stab!==1)for(let s=1;s<16;s++){if(!((stab>>s)&1))continue;
+            const t3=STW[s*2187+t2],ni2=c1b+t3,by2=ni2>>1,sh2=(ni2&1)<<2,bv2=BIG[by2];
+            if(((bv2>>sh2)&15)!==15)continue;
+            BIG[by2]=(bv2&(0xF0>>sh2))|(nd<<sh2);BH[nd]++;
+            if(enq)Q[tail++]=ni2;}}}}
+    ls=le;le=tail;}
+  const lut=new Uint8Array(256);
+  for(let b=0;b<256;b++){const lo=b&15,hi=b>>4;lut[b]=((hi===15?10:hi)<<4)|(lo===15?10:lo);}
+  for(let i=0;i<BIG.length;i++)BIG[i]=lut[BIG[i]];
+  let sum=0;for(let d=0;d<=9;d++)sum+=BH[d];BH[10]=140908410-sum;
+  return BH.slice();
+}
+export const M6A=new Uint32Array(524288),M6B=new Uint16Array(524288),M6D=new Uint8Array(524288),M6P=new Int32Array(524288),M6M=new Uint8Array(524288);
+export let M6C=null,M6T=0;
+function m6h(a,b){let h=(Math.imul(a,2654435761)^Math.imul(b,40503))|0;h^=h>>>16;return h&524287;}
+function m6gi(a,b,d,p,m){let s=m6h(a,b);while(M6A[s]!==0){if(M6A[s]===a&&M6B[s]===b)return[s,false];s=(s+1)&524287;}M6A[s]=a;M6B[s]=b;M6D[s]=d;M6P[s]=p;M6M[s]=m;return[s,true];}
+function m6f(a,b){let s=m6h(a,b);while(M6A[s]!==0){if(M6A[s]===a&&M6B[s]===b)return s;s=(s+1)&524287;}return -1;}
+export function initM6(){
+  M6C=[0,0,0,0,0,0,0];M6T=0;
+  const q=new Int32Array(200000),r=m6gi(32,0,0,-1,255);
+  q[0]=r[0];let h=0,t=1;M6C[0]=1;M6T=1;
+  for(let d=0;d<6;d++){const le=t;
+    while(h<le){const s=q[h++],ka=M6A[s],kb=M6B[s],cp=(ka>>5)-1,s2=ka&31,ep8=kb;
+      for(let k=0;k<10;k++){const cp2=CPMV[cp*10+k],ep2=EPMV[ep8*10+k],s22=S2MV[s2*10+k],ka2=((cp2+1)<<5)|s22;
+        const r2=m6gi(ka2,ep2,d+1,s,k);
+        if(r2[1]){q[t++]=r2[0];M6C[d+1]++;M6T++;}}}}
+  return M6C.slice();
+}
+export function m6solve(cp,s2,ep8){
+  const ka=((cp+1)<<5)|s2;let s=m6f(ka,ep8);
+  if(s<0)return null;
+  const mv=[];while(M6P[s]>=0){mv.push(M2[M6M[s]]);s=M6P[s];}
+  const out=new Array(mv.length);
+  for(let i=0;i<mv.length;i++){const m=mv[i],p=m%3;out[i]=p===1?m:(p===0?m+2:m-2);}
+  return out;
+}
+
+// ---- Phase-2 pruning tables (h2) + true MITM-6 solver: solveG1 ----
+// Ported from build-v4 Stage 3 (tables.mjs). cpSlice2/epSlice2 are the
+// EXACT G1 distances of the (cp,slice2)/(ep8,slice2) pairs, built at runtime
+// by BFS over the 10 G1 moves. h2 = max(cpSlice2, epSlice2) is admissible
+// and rejects >90-99% of G1 hits in O(1) before any hash probe. With
+// MITM-6 (d2<=6) and a k-move Phase-2 IDA* (k=d2-6), solveG1 covers
+// d2=0..12. This is what makes Pass 1 strong: the MITM-6-only probe
+// leaves first bests at 25 (v5 Sim 1); their first hits are at d2=10-11.
+export const CP2=new Uint8Array(40320*24),EP2=new Uint8Array(40320*24);
+export let P2STAT=null;
+function bfsPair(moveA,moveB){
+  const size=40320*24,table=new Uint8Array(size).fill(255),q=new Int32Array(size);
+  table[0]=0;q[0]=0;let head=0,tail=1,unreachable=0,maxD=0;
+  while(head<tail){
+    const idx=q[head++],a=(idx/24)|0,b=idx%24,d=table[idx]+1;
+    if(d>maxD)maxD=d;
+    for(let k=0;k<10;k++){const idx2=moveA[a*10+k]*24+moveB[b*10+k];if(table[idx2]===255){table[idx2]=d;q[tail++]=idx2;}}
+  }
+  for(let i=0;i<size;i++)if(table[i]===255)unreachable++;
+  return{table,unreachable,maxD,reached:tail};
+}
+export function initP2(){
+  const r1=bfsPair(CPMV,S2MV);CP2.set(r1.table);
+  const r2=bfsPair(EPMV,S2MV);EP2.set(r2.table);
+  P2STAT={cpUnreachable:r1.unreachable,cpMaxD:r1.maxD,cpReached:r1.reached,epUnreachable:r2.unreachable,epMaxD:r2.maxD,epReached:r2.reached};
+  return P2STAT;
+}
+export function h2(cp,ep8,s2){return Math.max(CP2[cp*24+s2],EP2[ep8*24+s2]);}
+// G1 accounting: G1N = raw solveG1 nodes (h2 evals + MITM probes + DFS
+// nodes, for reporting); G1D = DFS nodes only; G1W = WORK cost
+// (O(1) nodes x1, DFS nodes xW_G1DFS); G1A = aborted on the work cap.
+export let G1N=0,G1D=0,G1W=0,G1A=false;
+export function solveG1(cp,ep8,s2,maxD2,workCap){
+  G1N=0;G1D=0;G1W=0;G1A=false;
+  const h=h2(cp,ep8,s2);G1N++;G1W++;
+  if(h>maxD2)return null;
+  if(h<=6){
+    const M=m6solve(cp,s2,ep8);G1N++;G1W++;
+    if(M!==null&&M.length<=maxD2)return M;
+    // CRITICAL MISS FALLTHROUGH (v4): MITM-6 missed, so true d2>=7 even
+    // though h2<=6. Do NOT return here — continue to the IDA* loop.
+  }
+  if(maxD2<7)return null;
+  const lo=h>7?h:7,hi=maxD2<12?maxD2:12;
+  for(let d2=lo;d2<=hi;d2++){
+    const M=dfsG1(cp,ep8,s2,d2-6,workCap);
+    if(M!==null)return M;
+    if(G1A)return null;
+  }
+  return null;
+}
+function dfsG1(cp,ep8,s2,k,workCap){
+  if(k===0){G1N++;G1W++;const M=m6solve(cp,s2,ep8);return M===null?null:M;}
+  return dfsG1Rec(cp,ep8,s2,k,-1,workCap);
+}
+function dfsG1Rec(cp,ep8,s2,togo,prevFace,workCap){
+  if(G1A)return null;
+  if(togo===0){G1N++;G1W++;const M=m6solve(cp,s2,ep8);return M===null?null:M;}
+  for(let k=0;k<10;k++){
+    const m=M2[k],f=MF[m];
+    if(f===prevFace)continue;
+    const cp1=CPMV[cp*10+k],ep1=EPMV[ep8*10+k],s21=S2MV[s2*10+k];
+    G1N++;G1D++;G1W+=W_G1DFS;
+    if(G1W>workCap){G1A=true;return null;}
+    const h2c=h2(cp1,ep1,s21);
+    if(h2c>(togo-1)+6)continue;
+    const r=dfsG1Rec(cp1,ep1,s21,togo-1,f,workCap);
+    if(r!==null)return[m,...r];
+  }
+  return null;
+}
+export function initAll(){initMove();initSym();initBig();initM6();initP2();}
+
+// ---- GLOBAL NODE BUDGET (Aris's design, as corrected 30 Nov ~17:05 WIB) ----
+// ONE shared counter WORK_USED, in WORK units, used by ALL passes.
+// Unit = 1 sandwich node (~125 ns at the ~8M nodes/s sandwich rate).
+// INTEGER weights only (competition.yaml l.51: the two executions must
+// match byte for byte — no float accumulation anywhere in budget
+// arithmetic): W_SW=1 (sandwich B/A enumeration + MITM-6 probes),
+// W_G1DFS=3 (solveG1 Phase-2 DFS node: 3 table lookups + recursion),
+// W_IDA=27 (3-axis IDA* node: 8M/s / 0.3M/s = 26.7, rounded to 27).
+// Calibration: v4 Pass 1 61.6M raw nodes / 10.8 s (~5.7M/s blended);
+// v5 Pass 1 71M / 19.8 s (~3.6M/s); v5 (14,5) ~8.8M/s; IDA* 0.35-0.66M/s.
+// WALL INCLUDES INIT (competition.yaml l.49: the 60 s wall covers the
+// whole set INCLUDING table building). Init is measured once on the VM
+// (see V6-BUILD-REPORT.md; ~5-6 s with the h2 tables) and the WORK
+// budget is computed from the REMAINDER: WORK_TOTAL=400M units bounds
+// the search at ~50 s VM at 8M/s and ~111 s VM at the slowest blended
+// 3.6M/s; init + search stays under the ~120 s VM worst-case target
+// (~40 s server at 2-3x). Every cutoff is a node count; no clock
+// anywhere in this file.
+export const W_SW=1,W_G1DFS=3,W_IDA=27;
+export let WORK_USED=0;
+export let WORK_TOTAL=200000000;
+export function resetWork(){WORK_USED=0;}
+export function workLeft(){return WORK_TOTAL-WORK_USED;}
+// Phase budgets (WORK units). Each phase draws from the REMAINDER of the
+// total, never from a per-cube cap; hard cubes are served round-robin.
+export const P1_MIN=1000000;          // guaranteed minimum, per cube (Phase 0)
+export const P1_MAIN_CEIL=90000000;   // Phase 1 total ceiling (~72M actual)
+export const P1_PER_CUBE=5000000;     // per-cube slice of Phase 1 (>=17 cubes)
+export const P1_MIN_SHARE=1000000;    // minimal share for bestLen<=16 cubes
+export const P1_EXTRA=10000000;       // extra slice if bestLen>=19
+export const P1B_CEIL=90000000;       // (14,5)/(14,4) ceiling (~80M actual: v=0,1 burn ~30M each before RL v=2 finds)
+export const C145=15000000,C144=10000000; // per-variant caps (proven harvester)
+export const D14C=150000,D14W=21600000;   // d=14: raw cap, WORK pool (800k x27)
+export const D15C=1500000,D15C_HI=100000; // d=15: full cap (==16), token probe (>=17)
+export const D15W=135000000;               // d=15 WORK pool (5M raw x27)
+export const D16C=1500000,D16W=40000000;  // d=16: raw cap, WORK pool (1.48M x27, backup)
+export const DEEPB=2500000;           // deep fallback (WORK)
+export let D17_KEEP=false; // D17N=0 probe verdict (30 Nov): d=17 improved 0/50 cubes, sol arrays identical 50/50 — backup dropped, pool unused
+export const G1_CALL_CAP=2048; // per-call solveG1 raw-node cap (v4 Step 2B)
+// Phase ceilings (WORK units) — each phase draws from the REMAINDER of
+// WORK_TOTAL, so the sum of the ceilings must stay under it. Sum:
+// 10M (Phase 0) + 90M (Phase 1) + 90M (Phase 1B) + 21.6M (d=14)
+// + 135M (d=15) + 40M (d=16) + 10.8M (d=17) + 2.5M (deep) = 399.9M.
+export const D17W=10800000; // d=17 WORK pool (400k raw x27), backup only
+
+// ---- Job lists (v4-proven Pass 1 shape, unchanged) ----
+export function p1j(){const j=[];for(let s=0;s<=8;s++)for(let b=0;b<=((s/2)|0);b++)for(let v=0;v<6;v++){if(s-b===b&&v>=3)continue;j.push([s,b,v,12]);}return j;}
+export function p2j(){const j=[];for(let b=0;b<=4;b++)for(let v=0;v<6;v++)j.push([9,b,v,12]);for(let b=0;b<=5;b++)for(let v=0;v<6;v++)j.push([10,b,v,12]);for(let b=0;b<=5;b++)for(let v=0;v<6;v++)j.push([11,b,v,12]);for(const[bb,aa]of[[4,8],[5,7],[3,9],[6,6],[2,10],[0,12],[1,11]])for(let v=0;v<6;v++){if(aa===bb&&v>=3)continue;j.push([12,bb,v,12]);}for(const[bb,aa]of[[5,8],[4,9],[6,7]])for(let v=0;v<6;v++)j.push([13,bb,v,12]);return j;}
+export function pdj(){const j=[];for(let b=0;b<=1;b++)for(let v=0;v<6;v++)j.push([12,b,v,12]);for(const b of[4,5,6])for(let v=0;v<6;v++)j.push([13,b,v,12]);return j;}
+export const BE={exhausted:true};
+
+// ---- SW: G1-Sandwich (WORK version) ----
+// Same search as v5, but every node is charged to the shared WORK_USED
+// counter (W_SW=1 per B/A node; solveG1 charges its own G1W) and every
+// job limit is an absolute WORK_USED threshold. probeG1 is v4's logic:
+// maxD2O1 (O(1) MITM-6, tie ply allowed) + maxD2IDA (solveG1, one ply
+// stricter once a best exists except on cheap splits) + tie-ply probe.
+export class SW{
+  constructor(st){
+    this.cube=st;
+    const ci=inv(st);
+    this.roots=[];
+    for(let k=0;k<3;k++)this.roots.push(apS(st,k));
+    for(let k=0;k<3;k++)this.roots.push(apS(ci,k));
+    this.stack=[];for(let d=0;d<8;d++)this.stack.push(new Int32Array(40));
+    this.bSt=new Int32Array(8);this.pA=new Int32Array(16);
+    this.cpS=new Int32Array(8);this.epS=new Int32Array(12);this.cpT=new Int32Array(8);this.epT=new Int32Array(12);
+    this.best=null;this.bestLen=25;this.jobLimit=Infinity;this.jobMaxA=32;this.jobD2Cap=12;
+    this.done=new Set();this.bestSplit=null;
+    this.stats={bN:0,pG:0,pH:0,gN:0,cand:0,candBad:0,o1:0,p2:0,tie:0,g1n:0};
+  }
+  runPass(workBudget,jobs){
+    const start=WORK_USED;let rem=workBudget,jl=jobs.length,comp=0;
+    for(let ji=0;ji<jobs.length;ji++){
+      if(rem<=0)break;
+      const[s,b,v,d2]=jobs[ji],key=s+','+b+','+v;
+      if(this.done.has(key)){jl--;continue;}
+      if(this.bestLen<=14)break;
+      const cap=Math.max(1000,Math.floor(rem/Math.min(jl,6)));
+      const js=WORK_USED;this.jobLimit=js+cap;
+      let done=false;
+      try{done=this.runJob(s,b,v,d2);}catch(e){if(e!==BE)throw e;done=false;}
+      rem-=WORK_USED-js;jl--;
+      if(done){this.done.add(key);comp++;}
+      if(this.bestLen<=14)break;
+    }
+    return{work:WORK_USED-start,bestLen:this.bestLen,moves:this.best===null?[]:this.best.slice(),completed:comp};
+  }
+  jobCap(s,b,v,capWORK){
+    const js=WORK_USED;this.jobLimit=js+capWORK;
+    try{this.runJob(s,b,v,12);}catch(e){if(e!==BE)throw e;}
+    return WORK_USED-js;
+  }
+  runDeep(workBudget){
+    if(this.best!==null)return true;
+    const ss=WORK_USED;this.jobLimit=ss+workBudget;
+    try{for(const[s,b,v,d2]of pdj()){if(this.best!==null)break;this.runJob(s,b,v,d2);if(WORK_USED>=this.jobLimit)break;}}catch(e){if(e!==BE)throw e;}
+    return this.best!==null;
+  }
+  runJob(s,b,v,d2Cap=12){
+    const a=s-b;if(a<0)return true;if(a===b&&v>=3)return true;
+    this.jobD2Cap=d2Cap;this.jobMaxA=(b===0)?2048:32;
+    this.stack[0].set(this.roots[v]);
+    this.enumB(0,b,a,v);
+    return true;
+  }
+  enumB(depth,b,a,variant){
+    if(WORK_USED>=this.jobLimit)throw BE;
+    const X=this.stack[depth];
+    if(depth===b){
+      const[fl,sl,tw]=fc(X);
+      if(bigH(fl,sl,tw)>a)return;
+      const As=this.idaStarK(fl,sl,tw,a,this.jobMaxA);
+      for(let i=0;i<As.length;i++){
+        this.probeG1(X,As[i],a,b,variant);
+        if(this.bestLen<=14)return;
+        if(WORK_USED>=this.jobLimit)throw BE;
+      }
+      return;
+    }
+    const prevFace=depth===0?-1:((this.bSt[depth-1]/3)|0);
+    const finalDepth=depth+1===b;
+    for(let m=0;m<18;m++){
+      if(finalDepth&&P2M[m])continue;
+      if(prevFace>=0&&((m/3)|0)===prevFace)continue;
+      WORK_USED++;this.stats.bN++;
+      if(WORK_USED>=this.jobLimit)throw BE;
+      cm(MC,m*40,X,0,this.stack[depth+1]);
+      this.bSt[depth]=m;
+      this.enumB(depth+1,b,a,variant);
+    }
+  }
+  idaStarK(fl,sl,tw,a,maxA){
+    this.aList=[];this.aTarget=a;
+    this.dfsA(fl,sl,tw,a,-1,0,maxA);
+    return this.aList;
+  }
+  dfsA(fl,sl,tw,rem,prevFace,depth,maxA){
+    if(this.aList.length>=maxA)return;
+    if(WORK_USED>=this.jobLimit)throw BE;
+    if(rem===0){if(fl===0&&sl===0&&tw===0)this.aList.push(Array.from(this.pA.subarray(0,this.aTarget)));return;}
+    if(bigH(fl,sl,tw)>rem)return;
+    const leaf=rem===1;
+    for(let m=0;m<18;m++){
+      if(this.aList.length>=maxA)return;
+      const f=(m/3)|0;
+      if(f===prevFace)continue;
+      if(leaf&&P2M[m])continue;
+      WORK_USED++;
+      const fl1=FM[fl*18+m],sl1=SM[sl*18+m],tw1=TM[tw*18+m];
+      this.pA[depth]=m;
+      this.dfsA(fl1,sl1,tw1,rem-1,f,depth+1,maxA);
+    }
+  }
+  probeG1(X,A,a,b,variant){
+    const cp=this.cpS,ep=this.epS,cpT=this.cpT,epT=this.epT;
+    for(let j=0;j<8;j++)cp[j]=X[j];
+    for(let j=0;j<12;j++)ep[j]=X[16+j];
+    for(let i=0;i<A.length;i++){const base=A[i]*40;
+      for(let j=0;j<8;j++)cpT[j]=cp[MC[base+j]];
+      for(let j=0;j<12;j++)epT[j]=ep[MC[base+16+j]];
+      cp.set(cpT);ep.set(epT);}
+    const cpIdx=pi(cp,0,8),ep8=pir(ep,0,8,0),s2=pir(ep,8,4,8);
+    const sumAB=a+b;
+    const maxD2O1=Math.min(this.jobD2Cap,this.bestLen-sumAB);
+    const maxD2IDA=this.best===null?maxD2O1:Math.min(this.jobD2Cap,sumAB<=9?this.bestLen-sumAB:this.bestLen-1-sumAB);
+    if(maxD2O1<0)return;
+    const workCap=maxD2IDA>=7?Math.min(6144,Math.max(0,this.jobLimit-WORK_USED)):Infinity;
+    let M=solveG1(cpIdx,ep8,s2,maxD2IDA,workCap);
+    WORK_USED+=G1W;this.stats.gN+=G1W;this.stats.g1n+=G1N;this.stats.pG++;
+    if(maxD2IDA>=7)this.stats.p2++;else this.stats.o1++;
+    if(M===null&&maxD2O1>maxD2IDA&&maxD2O1<=6){
+      M=solveG1(cpIdx,ep8,s2,maxD2O1,Infinity);
+      WORK_USED+=G1W;this.stats.gN+=G1W;this.stats.g1n+=G1N;this.stats.pG++;this.stats.o1++;this.stats.tie++;
+    }
+    if(M===null)return;
+    this.stats.pH++;
+    this.considerCandidate(A,M,a,b,variant);
+  }
+  considerCandidate(A,M,a,b,variant){
+    const Wv=new Array(A.length+M.length+b);
+    let p=0;
+    for(let i=0;i<A.length;i++)Wv[p++]=A[i];
+    for(let i=0;i<M.length;i++)Wv[p++]=M[i];
+    for(let i=b-1;i>=0;i--)Wv[p++]=this.bSt[i];
+    let W=sm(Wv);
+    this.stats.cand++;
+    const axis=variant%3;
+    if(axis===1)W=W.map(m=>S2[m]);
+    else if(axis===2)W=W.map(m=>S1[m]);
+    if(variant>=3)W=W.slice().reverse().map(m=>iv(m));
+    const test=this.cube.slice(),tmp=new Int32Array(40);
+    for(let i=0;i<W.length;i++){cm(test,0,MC,W[i]*40,tmp);test.set(tmp);}
+    if(!isS(test)){this.stats.candBad++;return;}
+    if(W.length<this.bestLen){
+      this.best=W;this.bestLen=W.length;
+      this.bestSplit={sumAB:a+b,a,b,d2:M.length,variant,len:W.length};
+    }
+  }
+}
+
+const NX1=[];const NX1L=new Int32Array(7);
+for(let last=0;last<7;last++){const arr=[];for(let face=0;face<6;face++){if(last!==6){if(face===last)continue;if(last===3&&face===0)continue;if(last===4&&face===1)continue;if(last===5&&face===2)continue;}for(let p=0;p<3;p++)arr.push(face*3+p);}NX1.push(new Uint8Array(arr));NX1L[last]=arr.length;}
+const MAXD=18;
+export class IDA{
+  constructor(){
+    this.FL=new Uint16Array(MAXD*3);this.SL=new Uint16Array(MAXD*3);this.TW=new Uint16Array(MAXD*3);
+    this.CP=new Uint8Array(MAXD*8);this.EP=new Uint8Array(MAXD*12);
+    this.path=new Uint8Array(MAXD);
+    this.spent=0;this.limit=0;this.exhausted=false;this.found=false;this.foundLen=-1;this.firstMove=-1;
+    this.svM=new Uint8Array(MAXD*18);this.svH=new Uint8Array(MAXD*18);
+    this.svC=new Uint16Array(MAXD*18*9);this.svO=new Uint8Array(MAXD*18);this.svCnt=new Int32Array(13);
+  }
+  setRoot(st){
+    const f0=fc(st),f1=fc(apS(st,1)),f2=fc(apS(st,2));
+    this.FL[0]=f0[0];this.SL[0]=f0[1];this.TW[0]=f0[2];
+    this.FL[1]=f1[0];this.SL[1]=f1[1];this.TW[1]=f1[2];
+    this.FL[2]=f2[0];this.SL[2]=f2[1];this.TW[2]=f2[2];
+    for(let j=0;j<8;j++)this.CP[j]=st[j];
+    for(let j=0;j<12;j++)this.EP[j]=st[16+j];
+    this.spent=0;this.exhausted=false;this.found=false;this.foundLen=-1;
+  }
+  rootH(){return Math.max(bigH(this.FL[0],this.SL[0],this.TW[0]),bigH(this.FL[1],this.SL[1],this.TW[1]),bigH(this.FL[2],this.SL[2],this.TW[2]));}
+  isSAt(d){
+    if(this.FL[d*3]!==0||this.SL[d*3]!==0||this.TW[d*3]!==0)return false;
+    const cb=d*8,eb=d*12;
+    for(let j=0;j<8;j++)if(this.CP[cb+j]!==j)return false;
+    for(let j=0;j<12;j++)if(this.EP[eb+j]!==j)return false;
+    return true;
+  }
+  dfs(d,last,togo){
+    this.spent++;
+    if(this.spent>=this.limit){this.exhausted=true;return false;}
+    if(this.isSAt(d)){this.found=true;this.foundLen=d;return true;}
+    if(togo===0)return false;
+    const rem=togo-1;
+    const b0=d*3;
+    const fl0=this.FL[b0],sl0=this.SL[b0],tw0=this.TW[b0];
+    const fl1=this.FL[b0+1],sl1=this.SL[b0+1],tw1=this.TW[b0+1];
+    const fl2=this.FL[b0+2],sl2=this.SL[b0+2],tw2=this.TW[b0+2];
+    const moves=NX1[last],nM=NX1L[last];
+    let ns=0;
+    const svB=d*18,svCB=d*18*9;
+    for(let i=0;i<nM;i++){
+      const m=moves[i];
+      if(d===0&&this.firstMove>=0&&m!==this.firstMove)continue;
+      const cfl0=FM[fl0*18+m],csl0=SM[sl0*18+m],ctw0=TM[tw0*18+m];
+      const i0=cfl0*495+csl0,c0=COF[i0]*2187+STW[SOF[i0]*2187+ctw0],h0=bg(c0);
+      if(h0>rem)continue;
+      const m1=S1[m];
+      const cfl1=FM[fl1*18+m1],csl1=SM[sl1*18+m1],ctw1=TM[tw1*18+m1];
+      const i1=cfl1*495+csl1,c1=COF[i1]*2187+STW[SOF[i1]*2187+ctw1],h1=bg(c1);
+      if(h1>rem)continue;
+      const m2=S2[m];
+      const cfl2=FM[fl2*18+m2],csl2=SM[sl2*18+m2],ctw2=TM[tw2*18+m2];
+      const i2=cfl2*495+csl2,c2=COF[i2]*2187+STW[SOF[i2]*2187+ctw2],h2=bg(c2);
+      if(h2>rem)continue;
+      const h=h0>h1?(h0>h2?h0:h2):(h1>h2?h1:h2);
+      this.svM[svB+ns]=m;this.svH[svB+ns]=h;
+      const sb=svCB+ns*9;
+      this.svC[sb]=cfl0;this.svC[sb+1]=csl0;this.svC[sb+2]=ctw0;
+      this.svC[sb+3]=cfl1;this.svC[sb+4]=csl1;this.svC[sb+5]=ctw1;
+      this.svC[sb+6]=cfl2;this.svC[sb+7]=csl2;this.svC[sb+8]=ctw2;
+      ns++;
+    }
+    if(ns===0)return false;
+    const order=this.svO,cnt=this.svCnt,ordB=d*18;
+    for(let h=0;h<=12;h++)cnt[h]=0;
+    for(let i=0;i<ns;i++)cnt[this.svH[svB+i]]++;
+    let pos=0;
+    for(let h=0;h<=12;h++){const c=cnt[h];cnt[h]=pos;pos+=c;}
+    for(let i=0;i<ns;i++)order[ordB+cnt[this.svH[svB+i]]++]=i;
+    const cb=d*8,eb=d*12,cb1=(d+1)*8,eb1=(d+1)*12,fb1=(d+1)*3;
+    for(let si=0;si<ns;si++){
+      const s=order[ordB+si],m=this.svM[svB+s],sb=svCB+s*9;
+      this.FL[fb1]=this.svC[sb];this.SL[fb1]=this.svC[sb+1];this.TW[fb1]=this.svC[sb+2];
+      this.FL[fb1+1]=this.svC[sb+3];this.SL[fb1+1]=this.svC[sb+4];this.TW[fb1+1]=this.svC[sb+5];
+      this.FL[fb1+2]=this.svC[sb+6];this.SL[fb1+2]=this.svC[sb+7];this.TW[fb1+2]=this.svC[sb+8];
+      const mb=m*8,me=m*12;
+      for(let j=0;j<8;j++)this.CP[cb1+j]=this.CP[cb+CPM[mb+j]];
+      for(let j=0;j<12;j++)this.EP[eb1+j]=this.EP[eb+EPM[me+j]];
+      this.path[d]=m;
+      if(this.dfs(d+1,MF[m],togo-1))return true;
+      if(this.exhausted)return false;
+    }
+    return false;
+  }
+  solveBound(st,bound,nodeLimit,firstMove=-1){
+    this.setRoot(st);
+    this.limit=nodeLimit;this.firstMove=firstMove;
+    this.dfs(0,6,bound);
+    this.firstMove=-1;
+    return{found:this.found,moves:this.found?Array.from(this.path.slice(0,this.foundLen)):null,nodes:this.spent,exhausted:this.exhausted,foundLen:this.foundLen};
+  }
+}
 import{join}from'node:path';
-import{brotliDecompressSync}from'node:zlib';
-const A='!#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxy';
-const B='+g)S_(W(8i]<0X1DVN.kWqyPhL;njHC05B:pdEiblB99712)R4fkvK(mRF]$l0pynN8&gKuQlV4m<sR5DIE=^vxBr;q$xa(w8mx6uht(L&#RUcNtU;>R*r$Gkrb.su)tiwp-opyJ$0DefT(NNT,MOLB:A1C+aI.]!&+Vt7[AMpFS7YiSh()+1PUGegFiTW<1DQ9g;8dvZc>_2dl$btv7^;:f:)k&4*dxs$OO?KGp2Mw7YmFKMs6ZM=3_jLiC(%Q1nMN17-;jkqWqY2MWdYCXe43Onb%36.Zk,_;+W7j-)c)@QG?EPWxhBiG^uoTZ[^+osk(Q6TB.]Rsi]?t)tvW;.ZZd4&,H#LECmwseoIpk:$U=UqjYu%P%jJun:Xk)k/<5u(=l!Q8Q]Dif0:=Ckq$XU3LB+[13MykVZBpOq#4V;LtLeFrZac[NA1j;8TnfO1>KW*QLmRhfHy_QqbllVYaa<ylp#q4_E*dqMN]ms2ZQ(-fOO]s$jS+q.Mp2M/,0hubxS6BEw:&kI3#c6ld_y_U+)/0E7A_I+q7Z6V50HZ3bRs7uO9,4a+hI,^i?ALOYbEpqU@.qd(J:Z[h/iqTC:85=%],GOc-TYD.3K(r4^ja!6,wo!L%<HfS0iL.K1pR]9O&@MO?h:HAH:U%.[Tc@@_$$1:P&D<89DKFiE9Xq1]M!L*m%xZ7pGnoI.aP8a!;[VvJHma<l45VN(V_6/eYsF-J(>uwL^AGY?4.qH.!<9@+U+b+SfaJwP:x*ZH+2eFo=<:B1@s*sE71fPRrO1<BZTj2&Bh$/$.OMOsx33?;V7t>9VC8x=<leAy^?8PfrhUn.Fp:ZTIC:idnYXUISW+!V9L$E]uVl?P^$l$K^t[JY*0F:9NFu%/djGlX*>r90P&PL/YIl<OUCiFh+Duura%<BHBn@<a#ZE53:-;ve]:2pv6bZu3[ZcqEULpFQ@Nob&C3jEYP1@pN+]>IU,RvigGM%qJ&F&e$(2MLM@r,fFYQfBcQ3O,%VBlc@V%ocnnB0O/3P)PWCSI(GO?:N2%OidAO!3=oW4)9;<sa(PE:Mo-9KO7vF202P]F.m8)b;6d)B+J*5?Q0R(ao9S]$,_B2H=VG5,=sKh^W:eFLPRm&BT%@;VX$)??RL0Jw)S9cen+DEE$h/W;1A5_.=,y4;M:Pk<&CbVW%eR^tdR%)2Q0$YGZv2U4Fd1s@*qVwZk]8l36cs>1,CJe@,Iw>oGgrpdi&J/400^*OcDFJY?Xf-A?,(]L;6lJ^R@/Rh_R01y=3o)UL?^B8%&1*O>!30ZX@jsNs<vA?Q-*6?H/k/IR8:J8/)&;HkUdT+[;8!f&+cdAM!V@)pu@ii+hNEEm:JcLQXT^%@BR:b#Ah(mHE>c#j+HdHT!er9sDeuu;OF(qkb/GlX((r=X*2)c]!2f-en0kqFv&TY;^r$BZ&/@,LyIFH?Y;pdm5#!LRHZ4^]8_blB6Q9nfVgWoba97DD_!RF%JU$s#ME;&T@m2d4pyE(JT7H2-5B]kOP%6IDyN]Q7[8rD#EvVQb-RCC!m5.ni-#Y5/8UGL[%1&lSX.FHHY?)CU%9%Ju@/-R.h.by,s3NICqIW<X<bC36hMY?&@398[DTH<hbw%JI*DANj<qh:&+la)X-mcoF9N(O:VUZ7VFYEv$BBx@.,p:MO-enoo),*fbt&bqY;NLBpyFadYaqW3HK4>.lut-mdhQ:yJqJj6jH35P=;J&Huf(HRHl[FxoPFI6#8+n%lgd23u>Nhk1wjG!XNM7DTq/d?;I#YWjy?pNg]Zfhj>fpb.dg$Z_kF#vc-LxSQ&P^oQoRR$W/%3^LV3/5Ttc1T3%#K9$a9-S@EemAGG]F<%!:tT<&9-TeTtQPBg0)1D&rm%]!./8oEa2Pf]]_)07xFjv7jp-c05s=GR,co%@GoIu$w[cGgZ]/ZSx2N)IX5]u5Rpe2qY+0;w#JV]<$De^H_54sa[XbWvhPbr6_282vbX(*A*sjmPaIg4R7YE?,>eDd^3BBZp&b3GIZE%giy^i(i+d4/J?diuEkb+:H9S;*YrR7IiFNIEv^.*K7C5xW-J2#+naQ4EtBaU>=+B-_6x5kX/&%+#V,1RE&BfUs@g@:!!Up[(N>_;(!ZnlSN%obbW_1Nq>>rmmkb60iuv!;JvDQrAJpQX[@tlh7hi3pVn;3XYgLDF1=T9#],<0wYCeIa0dMQG$go&!S00..859tA(5#?)(lJ4mU374L]mu4>2t)gkF*>7tA_5jXD4LD,.]j/*sg[YrfLh:o3B,7&*Hx],6fDX^<UZQc&eBsol$9h(;KeC5^Sj,U)wPInTU.V7:@orgH49J+8r5a87i?EiP?:]mM=QcdY/SQ59QX5g?dcwA,Kt$jq4iIUi@,y/ch3aK4U2G6t&CpCIA_;U(/b*v&,!u1:4g3BDO1u)!YwcZiX$Be9UTKEsWWus46e7wF.^V]=i9PIl#7hQB6e7s1:,S39,&[K%+*r;.gWKMY8v$njno/8_e;nE%n4ZjAmpcNRbm.87H]Jvd1;ROb5,t4?YpC>DY.DDmCKwCfU3qs50mDfO,PkS2kRB(eg/C-A/*lKM.k9rFprCf@.2$EHfGN6EA8b4&N#*?_B,Qxq:.;<ARoN7UGh1qSOs-SH+2x^.45=A[Ml[bQ&0E81.xQ,gfHrg&)/>v:flc&0<kog?_4O&I)a?*6ab3F/QOf]j/m[$kBej#Kt&p2g!fc!bA0!5uQ[>,mi@[Q2c^a6$ysPc?vPAvw,qJdiwTJn#x$h,CqKZN,5pIPHN+]0*R]si;CxeY0i7Ab2tBaIg84Uhd9;Zd7v,wj9D:!sS?E2b7v%YQkT1/kIP!0fYroJr7.)-mm&i]bj<rsM-ynK8c%E[$$CZuBv5r<pG.N>&lCaxH=Y46eRR2we6q%N7?bl%=-W=..PqmNQiae?PV@2q@S3Qe4Aj4l&hdnOlWa[=%$1s(#?sP-xC#9oapJMc9<*s;<[PTTfPlDalZKlP2G]Rd2e$2hWa/buhn?tCy/-q5%HR<,T;^aq(Eq6>?:P4fnRoZu;bG/r3p.UqEJc$5-g06?Hdw.R.!xUlr,7HP3MEPS!urqq-8?%Y&/qK]ZiieLAJ38O_1[=bXX?aEyR---DC2_xPB&<)U4Lg!Mm.d&R^GhOw#k#1RIP1GtEb8[qbXkbeacZV>S[gtUT8Uy9YkZtnTE5_FiV6)gZG[^TW,:Y7VPU[WB5_@obU+JSP+jmsQ.a)=8pG&v2aN>D),bqM@.W=UKpbc#rml$Za4JL5iet7JbIjHJK-Qo:(:_Z,6rcI_^sR!Cc2GhOB_2,@S@@N,H8?r$Ze.,DvK^vIYjnL<!)yohaG+bcl#ss9lD[h*6KhxJ$ZNU+W#?(,;^6*#LCA,#:V]h>s?YRxgBZ$&cyw@cu6UI3HFTSAp&<^&$h9/s%k6G;]B^&;@W(B]4>#aP4eThF!sI56Se*R_Tr]8P([re_CTy%N:![LB6p5%I_q/EL,.N,e&jCYf^6GO&kf*t0OPtD+Z0sK;:;Y%%f9SQieP_.;LM*P!@.IPro-3O2bp3,ja5CjDRIvYc$m>k>,UpLQX=S/bC1Y3.+e9)CL)N%)VMi_#osEyH;s*r>Hs)AsbC]R=jyJX]kKI#cL2ET@C]Q4.FIn@+<$O/?vn*Ky-YAB7IP0a_heVfV9h&MygW3EHd!.vPL1l?P0=GITa?EASj>9#jhn?<Y(^VY[EICI@2eggnr16cmG2B]VXwi+N_PL]+&*[R<bFfg8dfNW^qtXj-D>CrRuHYv_ach<hco8nIl5p,bdvn?h8HI:=7^J6PPSEjlg>/-L5Df>PtL,38<2gLP/28xoqrVt5miPd@tAEa_uG&yVK42A#04MVxI+?_5TL3W0pPIf/!;GX[EAJ>D8kcRGBCvCDsE1(SsQ(NARBo[uB&Zn0F/fEn$kW>XYk&b4EVOt!t=nMc#_8*neTD*)g2KYAv4OW%76$/qWEo<.$WxCL;/.1a8IPc:I%M>+OuJG#((R7wYtZ_vPOyS*GuYumMaTgwO;#c#PWvIvX93w:;@g%FjJS!GJQrEa>qTs!T>h<9w6RKvg$5#Nnm2qnGPWX!aaw47b_rrQY*6<<%QPu1!qJMM_=YAv?(o-$p_gw.%I5)bnvur0R8GHO,B?1C/oiMJi)g3wUg%bvJn3Lj=lXy/8b+3glQemjZD9NQRQBGhZ?ZQ?erc:B!oD$JZo&?9bc)=9io![O6#CfU,7xa3:8Vt8Me19@/ks3[16^+U-lnsWNLOE-r%)9/Z:vibd.twR2lthylxNi0qPM-wbK:Ft14Dp+OQ;ouS82VQTiC9&oDCxdF$:<7Fh#AK4^mI8-vR+*3na>OhT4ytoHDVUdRQSBMbI4lH+KP<37e)kQ03lI,7MuetD^GQWhvZ.%%5(@sSF$Ems0^lWcyiCOmUy<bMqYq4I/14Ya_5?W)IG?#mRNp(=ZwPmn)G@XNq[?LgrWpM#KKEpIE8A@8B,r6Od*a38i=[WJk94.[tj9Na]+X@i_iZQj7TSHOrc3XrrmJ^*3;X^=v;bq6&b?IMWQo*jAj(VmRRC=hxeqo>pNN*.cWKjivNSQ8h.>o#M1_&a]PTR-r2b+P8-T3YDH95+bu,TFD?hnW[vqGLhTgH_MkQ>3d:L@?n!_LWZJ)g3j/.!&EqY@.ra?gsL-o[y_On-7(lIOCwbdJ,cCCWxsLDrw%K_hap@5Kx!fZ)kgI;7no!HA6$cD0>l1frD)URI^R+RkyoKV@7,></(;2C$VZ#Dh?o]&1suvy>-dJHQ2fA<F:.@xZYSd&jaj9DNBT,hf6YBc9s58Y9+kQ/owj$:BY]BI$1xFp#.oIDIt=(wgGN^Db<Bi-12IP4C,))Vjav:H1jZ+LtV2D$E7gl1!%,,m-+EdiZPmU6(xg-:(MM_[Ru]GadPCp7ZHpsl>W8cEVY&/R$=r1McT,Pn98y8b%EWIWp%6?sP;,d1v<f>:Ul1uA!()?H3]y8^Y>go^$eAy)P^F+x=$_^aFFingd(d/^MLOOrgTX?.3i!m.A=2=h<Oen0RJ](>qTEbsQ(LCr?9cx[NhU]>Gf^fH4(Yu]Wl9_@1a0iY.:k(!BdS,f^B/^+D[S$Z5.aYva8G6Si.^9=_oCkT7UAc/ZnGb-pp.RK9DD29RAZ=Ta/wd#)dR-usJ?@+D-5*CpgOU9J6m.&OujZ_i!ik&D3q24d([VcdEu=!k;.xo3X6!_(GS&H8OmfX/J[F/FC&]@CsIQm<W@Fm/A]#Z(*i3<)<ouj_)L40I$*sX[*R.(1f8TMpW!oTN=xT&Y$b_C?up-wPxFr*te2?d?i?:/b]dt,t]qS!mXvrD#Jv$Dqp+BBugVn(M59%e->LadX;#1KC,)n>!3U=^kb^HQdr:nn/0B3<BLHuJ%cC64l$KkBGM3)aW%@IdJI-d4g[2<u)H@Vh7@-ZN7<A5$8C%GcC)C*d[jMVSLT_j4eau70]LFG6HSLi$D0/1=@28J[$UL29iMiCjq&uOQJe4O^K@prE@&UKLK[P@+qoHf)]$jFhisiceuyYdLrkECORrG.$+%IBu8J3x/TYwJV%+Sg0Z*YT_HL;-TpkkkM#M*:[+))#>F<aOv:A@eEY_f?*+<#?gKu@Wl#@v1k0M3e6kLy:*1F5$&c>FM?<^YHKu!@X_S<#U!Z&pTYBh]vuBrOig$%X!^s]o^u!+)jVY5CaE#JwwWu1RgQ$*fh%LSRt.!ThJs7F_3?ITWC0UoP^OP%uo%hV?lTngOSy*vDWwV;D^LO78y5C,q7U)4[i-n!;XBhAHSi.$KrQ#9%eTRZ*D0]EckoKH?<NQv:??prH/_@=VWFd^22th#LgYcb4Yvs,xT<b9IOj/_FM2kcv617#))6vu/ufurdkpWKs;N@8-M%41#kV&)lll(mdF0j<gyL?;JLj-iuEX,tSn(jV8!30ND6od#(M$+X^:u*rS_wNIkukc,_yOtv8Oy!xJfsv0A.Tpc#dC$CHQTJ_+3Qdx1F!JU)>?iLhb6/#]qc!=M8N3cr&=/L_iu!mUO9+#w.HcvwyfdcN*@ZohQ]r-gh6Kt!@Q%+L0<Lc1kkm_]a//loW.Z-74Rf,GxkN:*jIEj1de*(JW%k7U#m4J@=;>fd#S)*j?=+%c$1sORojsPj4*UHwRviv@OHKZo)LN:)6[@$TkQ/orL?AB]I+2(-m?4lNUg.qouBCoJy#n?lD,ujJcK2LWmiTa,9jmaH2B>nSay*!WI+3&kW-AWMmmh48^S/IfH3tfp)BJ#A%d$oZOL@*fZ(q+^KecrOHIRAswXe7S^G?^x1_JJA?WiAmNpp5eAM&W!*IZgrmCF.a_8FbmukOV6&h]-CkKTP7s]!YFwT4e0c4OFqfy[16H;b5$5Gj@D2VFRx&I%%1P_cTKcKBu4&Z)]vno9KFkIO[keKeS1o&@D8)u)HFIFopxSVdS2u6;Lg4h=ytg8T64P?<dmw9nHUECq_g>xLhf%(R&KuqL8-$tpEmlvDU_Md14-a*MU01>9>)]50rQ[;Bg!!&n2aDK4LjL(2647l@_jV.8hHHd@2h<,1Jdd;<%,o><hESHSx0Jd4f=dmeFEE3NZDfVD*Q?YZsm[hB&I(*G@fQ#!Z;KuFoyT2BHOG0@w^Z3.iMJQ??eYbGVWiv$fi.fa/xaq<j!1qW_)3V;:L!xurq91MR;/H$.cX:Nh2PgiaAONLi75)Bj(YM;>0@DXs?r2rA!Hu(^Jp_B?BYTCZMR&AjRVQ%Zs!pZ)2,0+HE-#Brd-#-u.A[0Xg%bew+;e%GYxpDF%R(qit,6hSj]UD_lpE-Gc@J/FQN5l:QZnrYsSZ##UZb0sud<kUORZhRHau2!&up@8D<?d#).r;f#/jd$UduPgGx5ktfXB=Tx-y(O2,j09#?OT(<$ZR+-a^Ye@Ls@???-f?u$M5.mSkhb.2lu84#XQp,oHS*J$WjnRXWCnaNdmZ@pvEkx7!*$h?EP#xlClg0QD-au_Ih*S.G#U??_<lcpR/C_uXbyyJwH0hNCi1wnX^0(/y7hAmRkV#2k(fNq2ojS0+2<[RFd$3hW+PVHJJ=RNv[_Fl6/P]-5+5K#7;c5U1&F3K.m.duG6O@vjq=!tQSTZ(IQ_::8I&IETGywBaCmq:cJ&SYrX53wkZ3HHiS$2[DYgfTg#wg/AoPc&+P5my4Dd8rrJ.2f5Ze>&<Z_wy#6TcF:hTuk!opd5[48af[T;*([Fo&cp,($wW*-<#[lvk/dJ_v[n)+h2u#1N93a<M>4;$RPyD&0Sl8)OX3&_f[6*Oa>T6KO4CRa%sa_ikTw!*JCZdcm64:7W5+Wma9J,&nu&U02ra%(+y--+ScRX1Cbirp35<jo/CJKliaxBr(S1MKc>vXti6!GwpdCdjbU%cbAGnIfCUM8&Ry-Z]l7!FWqp4b.O5QurGoJ8549jue)$Os]uTxX4,Vh<K!-Yq&r@SmMFALTen9AQnWN@oi&]Nf$2>GdVb12d?-/-U:q]w?A6#*&GJt?:,sr,E**6mKq#wh)J*#csdp#iT+@#g(T([F<%t#PN1,R4^u/hZ)0$tq/O:%lEIivpYZ(PDU0AvDJF[=IiDKNV#LOIWQF-puXgkj4V-_iX-m)Z?E2be:-OB;2$H!k37XCH;67:heF?6,0@$yctc1qPt[*lc_kiF9$<ADjCHT=aJ/vI)+jo<Ogaoqiq,hQNw.hx*Doqcyw4ej>X[6/vMEkpodWfV$;:ey!do=aXeof,C>P<exlDrlZiR]tT%-)p9hTZcuO1bh7:luhY@h?gxVcSqXG^?x!9?DF5k)9)T[q96pK,6w7=pDbH3>XsA<8nM/pgMl(]+cF:e?^4hHVoGdUh278V8P=ygl#?7RPD<%4XJ:H0?8dY-)Ztg%P1YfbYI>omHT;rGa5t?4K=fkFB)TgX?i6jb5oxTYSSqno:L-=xHC+$!#v9pNpG^he]Eia)R&CK8m5Ss8[-B+3>Ff[gN=fuo)YH]rHkuRSXd,C%,CO$vamDnl%u-e2*M-EO(:^ZNTQyEu2lI3CB$el%n.+:4N;BsyW7VGH%d;K2-/d?j7[X[XZfV1iN)1.%r$>=kmgL<C]1fR3[o4E.DQYExk+xQJjGv3h,4l8U;AN/ukLVXe0?k$i7/G%]bFrPeuS/yvnt*)S,V<4/-@Q^mIBocgDLNmch%u);9/1oTWYUq9GlN@N]E>CTkh@3BVja5VImp:xT0L8l)DpFm?yk@8Q,gNDw,/pJja061bs+GJbp&oX.oOC*?A83#@rMQ-.D&y5_EuPZrjN[TJ^W,4+$d&,vs(m_q^*/WZeg1%ps6np&#A]Db=/*7.gn_^!*,=<CFeH[1pGPVXMM)TYOJsuUhjbhA6@7CT4y&?Q&#i8hy^_PqGVcv!W:*e*N9AxhxkE@HF#DvG:K.MDE?N)k[bj$2AjVvQa6nbMW/8_Mrrf:TLF!o<<t>r<Lq2ygCS).iQ_meU^gwdUmrK1$OTB*/9Ua;HBxEdX=cc_D_h#$*G;!LO7brBEoyu@f7>7?sK(B1BR2n3*;)p9,9vXX=#JEUitP;DG:OKVo3FoEAmKAFh:#LI1Sn&I%BAxk_*LiM#31lFKGr1V,d^ylL##7m#E2[2>fS8ih!*O3;>P;;a,m5$s;!=U7sj%cN?VT.1/L/W?8c:vqKOkq[#$.Ng55-/0*.@s-DWhp4iH+qZP@B)FxotIO3V0p6!gTpjyX>ZjIp9@G7A<=(7xi50@ns5slYaK^%6,);&(qnfZJwF8#bDHAtpU%^rd(vc>q#VsDd)v0XUGG9iyjlh$-/6n_Dh@GGqMigJ@e;eQ*v_FHl0P2l=]e5cH>9?yhK=BD-,R#)6o86t.SEdMs;A/FeGTu*DBFftg?DB0iASUND=-2Gv_u@6hD,6.^?/?>DvT2]/HPU^/e!bSE+nDV[8kRly>qn_7[hmc4m8r-:IH1%?O,Z<CxFd.fmNKNJyLXd8:=84QTQJ8/4pJ!k<8>w_id]oGA&^r5*ts%yK8[NME2!NSJ,i&q?lp,wE1-62;9C2gd9b4p<ylDiTR*nC.hX#Xj.R>Cf<r/I*iGIlccMp>4&TQ$CTBE[F3TOoiF,uNGK94+#oPxB!uVY;3r_ppugn.!/HIK+>koNN-djyhsdZF^Hq+@3(DS^<Rj=-UrYMYe@r<h3ieFSl_gj(B3UB?S!]Y6Dq]/GcgTv=gd=0i[<mIM3N@civTW@)!N1pD,,amtdMSq;j)!/oU4#A;;WVG4H02@sEhYQW_<&*tI/U2?kM4u[#RSJchAP@xgH0Nu1WOFL6yVbl$XN7f:5Pw6ma^dCnJ1WC!_YsriW=;8s7Y%$15dJG3O2ZD&q0-CbpQ[g6]9/bfc(h%6U?I)&t8RDdD,?s4SIESJld?[8moYJi5Zo,nKlV[-LuP/T6s?PmWtIHsa>8KljcRQAv?H[9>>Xu#t>>%?M6i&f5Q4KI2ok*D4:d.4ngY=4HTY#cm1i74,?Zy9$Hqq[w?)j!/5^yReXgGZF;(lBRHbbx_ESH3bAi:Nn]WVC,j[bA,:2/p1wi@o]E*Wa*u#JQm82G)C.EsjKpf;MOcB//Z)8h*q_sZl)0rcCD/CgQ*XPWT7Y[Bx[IIdAAR&5tDJv!BeovZ3Yc*E_7UEwY:Cg9Y+P1d&jbFXiY5M!3YMc3D7oTHR2fEevZsps!I,37duY(JT;U%3?=+L1*Fy@O#Mj3$:&JMc;YYk(Fhmj]i=MqF<?)sjo>SrHD/l)03#J8xgQ?0U@q2J@R8q>m/k#8XFtG*gM8rhPMM>[)m)gO7GOktbJ?D.xWW]3Z,+,cte6+TUc2#S&Z]ZG7L!BCV@Vr]S:=dX7*nM-Hq@BW7!77iAH#nZIQFD@soVM=>l5;]9fa;h+=jUI+1I_)gD-Rc+#iGidl,fIN+o+vnJSkVN?dJpTq#cnqOuV0V/<FJB-[T<LY1CLAV2f]L7=mO-Ubo7N1s8ZRBT=CXCBK3)DB3Aa^tt2EDp=f^Xmfg!,9>Lr%,nNnBGmnWA*,>(>W1#5-qldBG8_R>f:F+er!)2XW7Q2h/jI2l:5u]mBN_oSl[k2Gy$B$)IbV(r2,QMjbU0=aaKg5N@f3f%,W-:arg)9R?mt,Xhn!!^DrMe9tNh<d+c*$jea#TSwWn$MYn.c%]vup*UR)LAL4_3VYqxcNBdvJn:T+[1;dhLfM,X<gt>te,kVP9>m9ZH9NL%N[DtnkCk43)433,DdO.DS;*:srJ][iq:Bu:da?X6if-0eL!;2YVmyh:*<7oI(yVRkc3Y1/[kgslD?;E-oex7LK,ler3K,;:K]=p1C3NO(]2Qq%KQ/j0&OP7.Qk?p/OlX%2#PCCSQ;>^&Qq0Cy_Z:cK%p-y5LYc]wXJvmr^G$my3M/3W_U4@##Gh/$(K_v#BUHO(qZH5Ta/H:rnV3i+K0ZkE97F#d=srr<AXtN,@Q:iB+^^Y4*M53NtE=cJ/wxgUd_N^)>%+29c*##Y)Cc+CnOr%(?5,t+0D6%4;BGhArO8QTs^p!(kf1cHVIBK$K^=X>gf%:Fuj6ym0&<TMiOnkO:J704(c[p^!R0WG^IPfj_v-7gi0otNgrun[du/]?;trU2)e)s]orNY-*p;NHVEQworvOrdF?b%ZTm4v34;M+0LG)ij6h.0*!Z;0>r#5EtdtCb&jWLqHY*db3*Ima,m9?Z7T8sqOY**M0fVmw9ge=K^XJR=lCSC+^^216iB:4qSCyd4s]TFSuTgBP&c8*%m7<U-dNA6C!h1,#O7PnTlit)=bim8;b*lc/(TQy0U:TD,xRGFMJj^&T*FUi/[ptCbSRb-pIn,n/3ge-;:C2Tf.S@L*Pim;y59W>D%=^VHUOy@2IlB$v-*_M,0Km+NG(LsF*Xnx$Fh=qiHYp##LV8r5lj.!r3t6n@bcD<vw)VphA*YDIBQ>JFs/gq:2:*x_5DN]E,kLpp)(]ZwySLd=flHO2sck-hifIR$tKMx[<_oW4Dn3lh_>(yMY,KksdsgQyO!i/Lg?UWvo;Mrwh,Xm[5&ul>]k+RB^UQ.qPJ(,eYjke#8kEO.O;bTJ$mJf:_k7C;J5hl/iP_Q*afCE8DU0fj#MDc!t)A<r@A=<]-Ng?4jQJYHW)G&X#c.IXe68PJofm?:wUIY<h4?NMrDnV*DkyhfqC=313!5SR_+,%Bil4q:X[_ZTAtwIt[6o/ZKVG47CNv%A6g4a(?:TkMB#(Xrsmq!Dth4>6X$&N>!*d1@whvKUkk@BXFX/ra$s9DCn@=,UY/x^PhSBr8@LSwj[n^e!3Y)*qcBBir_IF,uQl$BJjs9W_i=M4vcH:Y.F_,6g40oyAV:w6]*L=@&RU;$n.CSiS[Jc<qDE*Hu16po/ymiD#uYXb]Ha>N%?NEBhyA[BqiI5v*@jLT2PCf,+(GYKEFgLK%hI)f;6OMCLS2OE73l=QE:cV1I5U/DxrttK[nrH*Rvhs^wM5$5jxuI0+pr,D]$b&URBE]!n_&ao>MgsUl#UASX/mj.8lPeENcC/!t<oXq3ZBG_<-u!#4dO6$.4/js)i>UbHjgaQng^b)L;u8s@P$7NNaKcIc^aBA:X?9)4wfi5BLn]1)o)_M/W3^s8Vco0_IAma>ou_l0YQ/6gxCav?S>Qg=(oOm^jkPtYlHw#Y?FJKD!ID*rb6-nhG5I>g]l4a?P0p;(,rb_Np]b95KAbb/?L:^6<F)r*c9bEt=P9VG;&)]:/9UEiU+27ZoEa_jEQ(TeSr8v9lJX_Rj*Hh]#w)k7$Ze/oY*q4#rg3ll*rFR1l^!Kp^NL?5Lr($tZm,RB)1qQJ[eDm7nm<q)=l_]/hsO6l:OF=Hc$qa9Y4XmQagQ^q&W3M0oeejiL%o:Q/f7k[C*/FMl;e5d9%[6Ibs@*+rMg/fXc2FSYj[++mSG:<sPBa>+Okkt[mvK8Mc/P=LB4^jKS1A3eo<JDu$(DL]KUA&Z@/gZt;VZm4hxYY89-w5RDv$)@=iDE8@7jkFU7Utyka-2od<kAu[bfT_m75E@Xo7?Z/R-ys&wr:!,!eHPn77B^4:e(,U(JY<Je71yp7o&L*=%u:dg4oZAICehlohYf7wQIaH%NjEl.O1lbFU5GrVZrPc#D3gSxvnTPJ1@)ON42^sE6RnX@f)o,1y@t^jkyRdUn+k9eO8>ckc65AduxNqFXEv!P!^qw7YAo_g19R!cUOpgKcwfnWdm7L0lEw97O$9h&])L]qe&Tp9su:bO4CaTkJE4Jp2ksk,wXJKfGfKqS9Uetmlr<WI9^27NroHP>j';
-function dec(s){const m=new Map();for(let i=0;i<85;i++)m.set(A[i],i);const o=[];let v=0,n=0;for(let k=0;k<s.length;k++){v=v*85+m.get(s[k]);if(++n===5){o.push(v>>>24,v>>>16&255,v>>>8&255,v&255);v=0;n=0}}if(n){for(let i=n;i<5;i++)v=v*85+84;for(let i=0;i<n-1;i++)o.push(v>>>(24-8*i)&255)}return Buffer.from(o)}
-const w=new WebAssembly.Instance(new WebAssembly.Module(brotliDecompressSync(dec(B))),{}).exports;
-const mem=()=>new Uint8Array(w.memory.buffer);
-const F='URFDLB';
-const moveName=m=>F[(m/3)|0]+['','2',"'"][m%3];
-function initTables(){w.wasm_init()}
-function solveCube(f,o){const s=typeof f==='string'?f:'';if(s.length!==54)return{moves:[],bestLen:25,completedD1:-1,nodes:0};const m=mem();m.set(Buffer.from(s,'ascii'),w.wasm_in_ptr());const sd=o.seedMoves&&o.seedMoves.length?o.seedMoves:null;const sc=sd?Math.min(sd.length,32):0;if(sd)for(let i=0;i<sc;i++)m[w.wasm_seed_ptr()+i]=sd[i];const b=w.wasm_solve(o.nodeBudget>>>0,o.startD1|0,(o.seedLen??25)|0,sc,(o.maxD1??-1)|0);const nd=w.wasm_nodes()>>>0;const c=w.wasm_completed_d1()|0;if(b<0||b>32)return{moves:[],bestLen:25,completedD1:c,nodes:nd};const mv=[];const p=w.wasm_out_ptr();for(let i=0;i<b;i++)mv.push(m[p+i]);return{moves:mv,bestLen:b,completedD1:c,nodes:nd}}
 const I=process.env.MAKEFUN_INPUT_DIR??'/input';
 const O=process.env.MAKEFUN_OUTPUT_DIR??'/output';
-initTables();
-const ids=readdirSync(I).sort();
-const R=[];
-let sp=0;
-for(const id of ids){let r={facelets:null,moves:[],bestLen:25,completedD1:-1};try{const f=readFileSync(join(I,id,'cube.txt'),'utf8').trim();if(f.length!==54)throw new Error(id);const s=solveCube(f,{nodeBudget:3e6});r={facelets:f,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1};sp+=s.nodes}catch{}R.push(r)}
-const rem=Math.max(0,2e8-sp);
-const wt=R.map(r=>r.bestLen<=14?0:(r.bestLen-14)*(r.bestLen-14));
-const tw=wt.reduce((a,b)=>a+b,0);
-if(rem>0&&tw>0){let as=0,la=-1;for(let i=0;i<ids.length;i++)if(wt[i]>0)la=i;for(let i=0;i<ids.length;i++){if(wt[i]===0||R[i].facelets===null)continue;let sh=Math.floor(rem*wt[i]/tw);if(i===la)sh=rem-as;as+=sh;if(sh<=0)continue;try{const s=solveCube(R[i].facelets,{nodeBudget:sh,startD1:R[i].completedD1+1,seedMoves:R[i].moves.length?R[i].moves:null,seedLen:R[i].bestLen});if(s.moves.length)R[i]={facelets:R[i].facelets,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1}}catch{}}}
-for(const[mn,d1,cp]of[[19,13,26e6],[18,14,0]])for(let i=0;i<ids.length;i++){const r=R[i];if(!r.facelets||r.bestLen<mn)continue;const c=cp||(r.bestLen>=20?2e7:5e7);try{const s=solveCube(r.facelets,{nodeBudget:c,startD1:d1,maxD1:d1,seedMoves:r.moves.length?r.moves:null,seedLen:r.bestLen});if(s.moves.length&&s.bestLen<r.bestLen)R[i]={facelets:r.facelets,moves:s.moves,bestLen:s.bestLen,completedD1:s.completedD1}}catch{}}
-for(let i=0;i<ids.length;i++){mkdirSync(join(O,ids[i]),{recursive:true});writeFileSync(join(O,ids[i],'solution.txt'),R[i].moves.map(moveName).join(' ')+'\n')}
+// ---- Driver: WORK phase schedule ----
+// SCORE / PAR PRIORITIZATION (correction 5, 30 Nov ~17:05 WIB):
+// score = 200 + 800*min(1, par/moves)^2, par = scramble-2 (14..16); a
+// solution below par adds NO points, and par is unknown to the solver.
+// So every harvester phase serves cubes in bestLen-DESCENDING order:
+// 17-18 first (certainly above par — every move saved is real score),
+// cubes already at bestLen<=16 get only a minimal share (likely at/near
+// par, improvement chance per node small). In Phase 1 the <=16 share is
+// P1_MIN_SHARE (1M WORK) vs P1_PER_CUBE (5M); in the IDA* sweeps the
+// <=16 cubes are served last and d=16/d=17 exclude them entirely.
+// ONE DEVIATION, documented: the d=15 sweep's target is a 15-move
+// solution, so a bestLen==16 cube (drop 1 move) is its BEST candidate
+// and the proven i004 16->15 harvest (1,162,144 nodes) lives there,
+// while a 17-18 cube reaching 15 must drop 2-3 moves (rare — the
+// (14,5)/d=16 harvesters already took the likely ones). So d=15 keeps
+// DESCENDING order (17s served first) but with a two-tier cap: the >=17
+// cubes get a cheap token probe (D15C_HI=100k raw) and the ==16 cubes
+// get the full cap (D15C=1.5M raw). A literal "minimal share to <=16"
+// (17s full cap first) would starve i004: 5x1.5M=7.5M > the 5M pool,
+// score 843,270 -> ~834,831. If Aris wants the literal reading, the
+// i004 harvest is the price; flagging it here for his call.
+// IDA* nodes are charged to WORK by the driver at W_IDA=27 per node
+// (out.nodes*27, integer); each call's raw limit is floor(remaining
+// WORK/27), so the global WORK budget is never exceeded. All budget
+// arithmetic is integer; no floats anywhere in this schedule.
+export function main(){
+  initAll();
+  const ids=readdirSync(I).sort();
+  const res=[];
+  for(const id of ids){
+    let r={sw:null,st:null,moves:[],bestLen:25,nodes:0};
+    try{
+      const fl=readFileSync(join(I,id,'cube.txt'),'utf8').trim();
+      const st=ff(Array.from(fl,ch=>ch.charCodeAt(0)));
+      if(st===null)throw new Error(id);
+      r={sw:new SW(st),st,moves:[],bestLen:25,nodes:0};
+    }catch(e){}
+    res.push(r);
+  }
+  solveBatch(ids,res);
+  for(let i=0;i<ids.length;i++){
+    mkdirSync(join(O,ids[i]),{recursive:true});
+    writeFileSync(join(O,ids[i],'solution.txt'),res[i].moves.map(mn).join(' ')+'\n');
+  }
+  return res;
+}
+// The WORK phase schedule, shared by main() and the synth-50 bench
+// (bench-synth50.mjs calls solveBatch per batch after resetWork()).
+// ids: index labels; res: [{sw,st,moves,bestLen,nodes}] — mutated in place.
+// Pre-d17 bestLens of the most recent solveBatch call (bench diagnostics).
+export let PRE_D17=[];
+export function solveBatch(ids,res){
+  // Phase 0: guaranteed minimum — every cube gets p1j first, so all 10
+  // have a first solution before any harvester starts.
+  for(let i=0;i<ids.length;i++){
+    if(res[i].sw===null)continue;
+    const w0=WORK_USED;
+    res[i].sw.runPass(Math.min(P1_MIN,workLeft()),p1j());
+    res[i].nodes+=WORK_USED-w0;
+    if(res[i].sw.best!==null){res[i].moves=res[i].sw.best.slice();res[i].bestLen=res[i].sw.bestLen;}
+  }
+  // Phase 1: p2j, bestLen-descending; >=17 full slice, <=16 minimal share.
+  let p1Left=Math.min(P1_MAIN_CEIL,workLeft());
+  const order1=ids.map((_,i)=>i).filter(i=>res[i].sw!==null&&res[i].bestLen>14).sort((a,b)=>res[b].bestLen-res[a].bestLen||a-b);
+  for(const i of order1){
+    if(p1Left<=0)break;
+    const slice=res[i].bestLen<=16?P1_MIN_SHARE:P1_PER_CUBE;
+    const w0=WORK_USED;
+    res[i].sw.runPass(Math.min(slice,p1Left),p2j());
+    const used=WORK_USED-w0;
+    res[i].nodes+=used;p1Left-=used;
+    if(res[i].sw.best!==null){res[i].moves=res[i].sw.best.slice();res[i].bestLen=res[i].sw.bestLen;}
+    if(res[i].bestLen>=19&&p1Left>0){
+      const w1=WORK_USED;
+      res[i].sw.runPass(Math.min(P1_EXTRA,p1Left),p2j());
+      const used2=WORK_USED-w1;
+      res[i].nodes+=used2;p1Left-=used2;
+      if(res[i].sw.best!==null){res[i].moves=res[i].sw.best.slice();res[i].bestLen=res[i].sw.bestLen;}
+    }
+  }
+  // Phase 1B: (14,5)/(14,4) sweep, only bestLen>=18, variant-major
+  // round-robin in bestLen-descending order.
+  let p1bLeft=Math.min(P1B_CEIL,workLeft());
+  for(const[bb,cap]of[[5,C145],[4,C144]]){
+    for(let v=0;v<6;v++){
+      const hardB=ids.map((_,i)=>i).filter(i=>res[i].sw!==null&&res[i].bestLen>=18).sort((a,b)=>res[b].bestLen-res[a].bestLen||a-b);
+      for(const i of hardB){
+        if(p1bLeft<=0)break;
+        if(res[i].bestLen<18)continue;
+        const w0=WORK_USED;
+        res[i].sw.jobCap(14,bb,v,Math.min(cap,p1bLeft));
+        const used=WORK_USED-w0;
+        p1bLeft-=used;res[i].nodes+=used;
+        if(res[i].sw.best!==null){res[i].moves=res[i].sw.best.slice();res[i].bestLen=res[i].sw.bestLen;}
+      }
+      if(p1bLeft<=0)break;
+    }
+    if(p1bLeft<=0)break;
+  }
+  const ida=new IDA();
+  function sweep(bound,poolWORK,order,capFn){
+    let pool=Math.min(poolWORK,workLeft());
+    for(const i of order){
+      if(pool<=0)break;
+      const r=res[i];
+      if(r.st===null||r.bestLen<=bound)continue;
+      const rawLim=Math.min(capFn(i),Math.floor(pool/W_IDA));
+      if(rawLim<=0)break;
+      let out;
+      try{out=ida.solveBound(r.st,bound,rawLim);}catch(e){continue;}
+      const wcost=out.nodes*W_IDA;
+      pool-=wcost;WORK_USED+=wcost;res[i].nodes+=wcost;
+      if(out.found&&out.foundLen<r.bestLen){
+        res[i]={sw:r.sw,st:r.st,moves:out.moves,bestLen:out.foundLen,nodes:r.nodes};
+      }
+    }
+    return pool;
+  }
+  const desc=flt=>ids.map((_,i)=>i).filter(i=>res[i].st!==null&&flt(res[i])).sort((a,b)=>res[b].bestLen-res[a].bestLen||a-b);
+  sweep(14,D14W,desc(r=>r.bestLen>14),()=>D14C);
+  sweep(15,D15W,desc(r=>r.bestLen>15),i=>res[i].bestLen>=17?D15C_HI:D15C);
+  sweep(16,D16W,desc(r=>r.bestLen>=17),()=>D16C);
+  // Pass 2D: d=17, WORK-gated backup (D17_KEEP from the D17N=0 probe).
+  // PRE_D17 records each cube's bestLen just before this phase, so the
+  // bench can tell whether d=17 ever improved a cube (keep/drop input).
+  PRE_D17=res.map(r=>r.bestLen);
+  if(D17_KEEP){
+    const hard=desc(r=>r.bestLen>=18);
+    let d17Left=Math.min(D17W,workLeft());
+    const rawPool=Math.floor(d17Left/W_IDA);
+    const perCube=Math.floor(rawPool/Math.max(1,hard.length));
+    const perBranch=Math.max(1,Math.floor(perCube/36));
+    for(const i of hard){
+      if(d17Left<=0)break;
+      const ci=inv(res[i].st);
+      let spent17=0;
+      outer:
+      for(let br=0;br<18;br++){
+        for(const[st2,tag]of[[ci,'inv'],[res[i].st,'fwd']]){
+          if(res[i].bestLen<=17)break outer;
+          if(d17Left<=0)break outer;
+          const rawLim=Math.min(perBranch,Math.floor(d17Left/W_IDA));
+          if(rawLim<=0)break outer;
+          let out;
+          try{out=ida.solveBound(st2,17,rawLim,br);}catch(e){continue;}
+          const wcost=out.nodes*W_IDA;
+          d17Left-=wcost;WORK_USED+=wcost;spent17+=wcost;res[i].nodes+=wcost;
+          if(out.found){
+            let mv=out.moves;
+            if(tag==='inv')mv=mv.slice().reverse().map(m=>iv(m));
+            if(mv.length<res[i].bestLen){
+              const test=res[i].st.slice(),tmp=new Int32Array(40);
+              for(let k=0;k<mv.length;k++){cm(test,0,MC,mv[k]*40,tmp);test.set(tmp);}
+              if(isS(test))res[i]={sw:res[i].sw,st:res[i].st,moves:mv,bestLen:mv.length,nodes:res[i].nodes};
+            }
+            break outer;
+          }
+        }
+      }
+    }
+  }
+  // Deep fallback: any cube still without a solution.
+  for(let i=0;i<ids.length;i++){
+    if(res[i].bestLen===25&&res[i].sw!==null){
+      try{
+        const w0=WORK_USED;
+        const ok=res[i].sw.runDeep(Math.min(DEEPB,workLeft()));
+        res[i].nodes+=WORK_USED-w0;
+        if(ok)res[i]={sw:res[i].sw,st:res[i].st,moves:res[i].sw.best.slice(),bestLen:res[i].sw.bestLen,nodes:res[i].nodes};
+      }catch(e){}
+    }
+  }
+  return res;
+}
+if(process.argv[1]&&process.argv[1].endsWith('main.ts'))main();
